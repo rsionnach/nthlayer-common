@@ -119,7 +119,7 @@ _SECTIONS: dict[str, tuple[frozenset[str], dict[str, str]]] = {
             "schedule_adherence": _MAX_ONLY_WHY.format(field="max_delay"),
             "data_freshness": _MAX_ONLY_WHY.format(field="max_age"),
             "replication_lag": _MAX_ONLY_WHY.format(field="max_lag"),
-            "custom": "custom SLOs have no v2 mapping",
+            "custom": "a v1 custom SLO declares no indicator, which a v2 (OpenSLO) SLO needs",
         },
     ),
     **{defn: (frozenset({"target", "window"}), dict.fromkeys(pcts, _PERCENTILE_WHY))

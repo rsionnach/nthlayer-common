@@ -502,7 +502,7 @@ class SLODefinition:
 
     name: str
     target: float
-    slo_type: str  # availability, latency, error_rate, throughput (required)
+    slo_type: str  # availability, latency, error_rate, throughput, custom (required)
     window: str = "30d"
 
     # Type-specific fields

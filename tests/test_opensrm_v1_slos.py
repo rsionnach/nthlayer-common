@@ -139,7 +139,8 @@ def test_other_type_hint_words_in_service_name_raise(name):
      "maximum-only SLO (max_age) with no target; an OpenSLO objective needs one"),
     ("replication_lag", {"max_lag": "1s"},
      "maximum-only SLO (max_lag) with no target; an OpenSLO objective needs one"),
-    ("custom", [{"name": "queue-depth", "target": 100}], "custom SLOs have no v2 mapping"),
+    ("custom", [{"name": "queue-depth", "target": 100}],
+     "a v1 custom SLO declares no indicator, which a v2 (OpenSLO) SLO needs"),
 ])
 def test_unconvertible_reasons_are_the_specific_ones(key, cfg, reason):
     r = convert_opensrm_v1_to_v2(_v1({key: cfg}, stype="batch"))
