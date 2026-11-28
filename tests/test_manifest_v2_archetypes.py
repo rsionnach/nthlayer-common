@@ -24,34 +24,30 @@ import json
 from pathlib import Path
 from typing import Any
 
+import jsonschema
 import pytest
 import yaml
+from conftest import opensrm_spec_dir
 
 from nthlayer_common.manifest import ReliabilityManifest, load_manifest
 from nthlayer_common.manifest.parser.v2 import OpenSRMV2ParseError, parse_opensrm_v2
 
-# File path: <ecosystem>/nthlayer-common/tests/test_manifest_v2_archetypes.py
-# parents: [0]=tests/ [1]=nthlayer-common/ [2]=<ecosystem>/
-# The opensrm spec repo is a sibling checkout in the ecosystem workspace.
-ECOSYSTEM_ROOT = Path(__file__).resolve().parents[2]
-SPEC_V2_DIR = ECOSYSTEM_ROOT / "opensrm" / "spec" / "v2"
+# The spec checkout comes from tests/conftest.py: OPENSRM_SPEC_DIR, else the
+# opensrm_spec_dir ini option (the sibling checkout). When it is missing,
+# importing this module fails, so the module errors at collection. It used
+# to skip itself, which left the suite green with the seam untested.
+SPEC_V2_DIR = opensrm_spec_dir() / "spec" / "v2"
 EXAMPLES_DIR = SPEC_V2_DIR / "examples" / "services"
 SCHEMA_PATH = SPEC_V2_DIR / "schema.json"
 
 
 def _archetype_paths() -> list[Path]:
-    if not EXAMPLES_DIR.is_dir():
-        return []
     return sorted(p for p in EXAMPLES_DIR.iterdir() if p.suffix in (".yaml", ".yml"))
 
 
-# Skip the module when opensrm isn't sibling-checked-out (e.g. nthlayer-common
-# built standalone in a CI matrix). The seam is only observable when both
-# repos are present.
-pytestmark = pytest.mark.skipif(
-    not _archetype_paths() or not SCHEMA_PATH.is_file(),
-    reason="opensrm/spec/v2 not present in this checkout layout",
-)
+# Every parametrize list below is built from this. An examples directory
+# with no examples in it must not read as "nothing to test".
+assert _archetype_paths(), f"no archetype examples in {EXAMPLES_DIR}"
 
 
 def _schema() -> dict[str, Any]:
@@ -66,8 +62,6 @@ def test_archetype_validates_against_schema(spec_path: Path):
     It is here so that a future change breaking the schema half fails in
     the same file as the parser half, rather than only in opensrm's CI.
     """
-    jsonschema = pytest.importorskip("jsonschema")
-
     document = yaml.safe_load(spec_path.read_text())
     validator = jsonschema.Draft7Validator(_schema())
     errors = sorted(validator.iter_errors(document), key=lambda e: e.path)

@@ -19,18 +19,19 @@ jobs:
       # tests/test_manifest_v2_archetypes.py compares schema.json's verdict
       # and this parser's verdict on the same shipped example bytes — the
       # only place the two are crossed, and the seam opensrm-ih0v closed.
-      # It skips itself when opensrm/ is not a sibling checkout, so without
-      # this step the whole module, including the strict-xfail divergence
-      # ledger, silently does not run in CI.
+      # It fails at collection when the spec checkout is missing
+      # (opensrm-47tt; it used to skip itself, silently), so this step is
+      # required.
       - name: Check out the opensrm spec repo as a sibling
         uses: actions/checkout@v7
         with:
           repository: rsionnach/opensrm
           path: opensrm-spec
 
-      # The test resolves <ecosystem>/opensrm from its own location
-      # (parents[2]), so the checkout has to land beside this repo rather
-      # than inside it.
+      # tests/conftest.py finds the spec at ../opensrm (the opensrm_spec_dir
+      # ini option in pyproject.toml), and other test files still resolve
+      # <ecosystem>/opensrm from their own location (parents[2]), so the
+      # checkout has to land beside this repo rather than inside it.
       - name: Place opensrm beside this repo
         run: mv opensrm-spec ../opensrm
 

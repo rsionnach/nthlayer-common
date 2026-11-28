@@ -61,6 +61,13 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+# Where tests/conftest.py finds the OpenSRM spec checkout, relative to this
+# directory. OPENSRM_SPEC_DIR (absolute) overrides it. A missing checkout
+# fails the tests that read it; it never skips them (opensrm-47tt).
+opensrm_spec_dir = "../opensrm"
+# A parametrize list that turns out empty is an error, not a skipped test:
+# an empty list is how a test stops running without anyone noticing.
+empty_parameter_set_mark = "fail_at_collect"
 
 # Ecosystem-wide ruff floor. E501 (line-too-long) and the full W family are
 # tracked separately as hygiene calls and are deliberately not in the floor.
