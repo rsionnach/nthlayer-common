@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
+from types import MappingProxyType
+from typing import Any, NamedTuple
 
 VALID_SUBJECT_TYPES = frozenset({
     "agent_output", "correlation", "triage", "investigation",
@@ -48,6 +50,43 @@ VALID_VERDICT_TYPES = frozenset({
 })
 
 TTL_DEFAULT = 90 * 24 * 60 * 60  # 90 days in seconds
+
+# What a relation may point at.
+VALID_RELATION_TARGET_KINDS = frozenset({"verdict", "assessment"})
+
+
+class RelationRule(NamedTuple):
+    """One row of the relation table: what a kind may point at, and whether
+    a relation of that kind keeps its target alive under retention."""
+
+    target_kinds: frozenset[str]
+    retains_target: bool
+
+
+# The relation table of the opensrm-7t3q ruling (decision 3 in
+# nthlayer/docs/superpowers/decisions/verdict-wire-shape.md), one row per
+# kind. Everything else about relation kinds is derived from it: the closed
+# set, the kind / target_kind check in Relation, and the retention set core
+# reads. Change the record first, then this table.
+RELATION_RULES: Mapping[str, RelationRule] = MappingProxyType({
+    "outcome_of": RelationRule(frozenset({"verdict"}), retains_target=True),
+    "reverses": RelationRule(frozenset({"verdict"}), retains_target=True),
+    "annotates": RelationRule(frozenset({"verdict"}), retains_target=True),
+    "cause": RelationRule(frozenset({"verdict"}), retains_target=True),
+    "evidence": RelationRule(
+        frozenset({"verdict", "assessment"}), retains_target=False
+    ),
+    "trigger": RelationRule(
+        frozenset({"verdict", "assessment"}), retains_target=False
+    ),
+})
+
+VALID_RELATION_KINDS = frozenset(RELATION_RULES)
+
+# Kinds whose target must outlive the verdict naming it.
+RELATION_KINDS_RETAINING_TARGET = frozenset(
+    kind for kind, rule in RELATION_RULES.items() if rule.retains_target
+)
 
 
 @dataclass
@@ -146,6 +185,50 @@ class Lineage:
     context: list[str] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class Relation:
+    """A typed pointer from a verdict to another verdict or an assessment.
+
+    ``kind`` says why the verdict points there and ``target_kind`` what ``id``
+    names. The pair must be a row of ``RELATION_RULES``: an ``outcome_of``
+    naming an assessment is refused, here and so in ``from_dict``.
+    """
+
+    kind: str
+    id: str
+    target_kind: str
+
+    def __post_init__(self) -> None:
+        rule = RELATION_RULES.get(self.kind) if isinstance(self.kind, str) else None
+        if rule is None:
+            raise ValueError(
+                f"Invalid relation kind {self.kind!r}. "
+                f"Must be one of: {sorted(VALID_RELATION_KINDS)}"
+            )
+        if (
+            not isinstance(self.target_kind, str)
+            or self.target_kind not in VALID_RELATION_TARGET_KINDS
+        ):
+            raise ValueError(
+                f"Invalid relation target_kind {self.target_kind!r}. "
+                f"Must be one of: {sorted(VALID_RELATION_TARGET_KINDS)}"
+            )
+        if self.target_kind not in rule.target_kinds:
+            raise ValueError(
+                f"A '{self.kind}' relation cannot point at "
+                f"{_with_article(self.target_kind)}. "
+                f"It must point at one of: {sorted(rule.target_kinds)}"
+            )
+        if not isinstance(self.id, str) or not self.id:
+            raise ValueError(
+                f"A relation's id must be a non-empty string, got {self.id!r}"
+            )
+
+
+def _with_article(noun: str) -> str:
+    return f"an {noun}" if noun[0] in "aeiou" else f"a {noun}"
+
+
 @dataclass
 class Metadata:
     cost_tokens: int | None = None
@@ -170,8 +253,36 @@ class Verdict:
     verdict_type: str | None = None  # from VALID_VERDICT_TYPES; None for backward compat
     pipeline_latency_ms: int | None = None  # cumulative latency from first verdict in chain
     chain_depth: int = 0  # number of ancestors
+    # Verdict-to-verdict chain lineage ONLY (opensrm-7t3q): the verdicts this
+    # one follows in its chain. Every other pointer, and every assessment id,
+    # belongs in `relations`. Documented, not checked: an id's shape cannot
+    # tell a verdict from an assessment, because measure's `vrd-auto-*` ids
+    # and core's `out-<id>` ids are verdicts that do not match the generator's
+    # `vrd-<date>-<hex>-<seq>` pattern.
     parent_ids: list[str] = field(default_factory=list)  # string IDs in v1.5, CIDs in v2
     service: str | None = None  # affected service (denormalized for query convenience)
+    # nthlayer.decision.id (OpenSRM Addendum A1 §4.1), on a verdict that is a
+    # decision. Not the verdict id: see decision-source-of-truth.md.
+    decision_id: str | None = None
+    relations: list[Relation] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        if self.decision_id is not None and (
+            not isinstance(self.decision_id, str) or not self.decision_id
+        ):
+            raise ValueError(
+                "decision_id must be a non-empty string when present, "
+                f"got {self.decision_id!r}"
+            )
+        if not isinstance(self.relations, list):
+            raise ValueError(
+                f"relations must be a list of Relation, got {self.relations!r}"
+            )
+        for index, relation in enumerate(self.relations):
+            if not isinstance(relation, Relation):
+                raise ValueError(
+                    f"relations[{index}] must be a Relation, got {relation!r}"
+                )
 
 
 @dataclass

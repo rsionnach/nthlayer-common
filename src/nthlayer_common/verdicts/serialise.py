@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import asdict
 from datetime import datetime
 from typing import Any
@@ -16,6 +17,7 @@ from nthlayer_common.verdicts.models import (
     Outcome,
     Override,
     Producer,
+    Relation,
     Subject,
     Verdict,
 )
@@ -68,6 +70,43 @@ def _parse_datetime(value: str | None, field_name: str) -> datetime | None:
         raise ValueError(f"Invalid datetime in '{field_name}': {value!r} ({e})") from e
 
 
+_RELATION_KEYS = ("kind", "id", "target_kind")
+
+
+def _parse_relations(raw: Any) -> list[Relation]:
+    """Build ``Verdict.relations`` from its wire form.
+
+    An absent key and ``null`` both mean no relations. Anything else must be a
+    list of ``{kind, id, target_kind}`` mappings; an entry that is not one, or
+    that ``Relation`` refuses, is a ValueError naming its index.
+    """
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError(f"'relations' must be a list, got {raw!r}")
+    relations = []
+    for index, entry in enumerate(raw):
+        if not isinstance(entry, Mapping):
+            raise ValueError(
+                f"relations[{index}] must be a mapping with keys "
+                f"{list(_RELATION_KEYS)}, got {entry!r}"
+            )
+        missing = [key for key in _RELATION_KEYS if key not in entry]
+        if missing:
+            raise ValueError(f"relations[{index}] is missing {missing}")
+        try:
+            relations.append(
+                Relation(
+                    kind=entry["kind"],
+                    id=entry["id"],
+                    target_kind=entry["target_kind"],
+                )
+            )
+        except ValueError as e:
+            raise ValueError(f"relations[{index}]: {e}") from e
+    return relations
+
+
 def from_dict(data: dict) -> Verdict:
     """Reconstruct a verdict from a plain dict.
 
@@ -75,6 +114,12 @@ def from_dict(data: dict) -> Verdict:
     by ``to_dict`` and the legacy internal names (``verdict_type``,
     ``timestamp``) used by stored data written before opensrm-saun.1.2.
     Required fields, validated under either naming.
+
+    ``decision_id`` and ``relations`` are optional: absent or null reads as
+    ``None`` and ``[]``. A relation outside the table in
+    ``models.RELATION_RULES`` is a ValueError, so a stored verdict carrying
+    one does not load. That is by design (opensrm-duy9): such a verdict is
+    non-canonical, which is what core counts under opensrm-5gpu.
     """
     # Required-fields check. Timestamp accepts either name pair so the
     # check happens explicitly; the others are straightforward presence.
@@ -196,6 +241,8 @@ def from_dict(data: dict) -> Verdict:
         chain_depth=data.get("chain_depth", 0),
         parent_ids=data.get("parent_ids", []),
         service=data.get("service"),
+        decision_id=data.get("decision_id"),
+        relations=_parse_relations(data.get("relations")),
     )
 
 

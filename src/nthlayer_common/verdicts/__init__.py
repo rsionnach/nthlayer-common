@@ -12,9 +12,13 @@ work via re-export shims and resolves to the same classes.
 
 from nthlayer_common.verdicts.core import create, link, resolve, supersede
 from nthlayer_common.verdicts.models import (
+    RELATION_KINDS_RETAINING_TARGET,
+    RELATION_RULES,
     TTL_DEFAULT,
     VALID_ACTIONS,
     VALID_OUTCOME_STATUSES,
+    VALID_RELATION_KINDS,
+    VALID_RELATION_TARGET_KINDS,
     VALID_SUBJECT_TYPES,
     VALID_VERDICT_TYPES,
     AccuracyReport,
@@ -25,6 +29,8 @@ from nthlayer_common.verdicts.models import (
     Outcome,
     Override,
     Producer,
+    Relation,
+    RelationRule,
     Subject,
     Verdict,
 )
@@ -53,12 +59,18 @@ __all__ = [
     "Outcome",
     "Override",
     "Producer",
+    "Relation",
+    "RelationRule",
     "Subject",
     "Verdict",
     # Constants
+    "RELATION_KINDS_RETAINING_TARGET",
+    "RELATION_RULES",
     "TTL_DEFAULT",
     "VALID_ACTIONS",
     "VALID_OUTCOME_STATUSES",
+    "VALID_RELATION_KINDS",
+    "VALID_RELATION_TARGET_KINDS",
     "VALID_SUBJECT_TYPES",
     "VALID_VERDICT_TYPES",
     # Serialisation
