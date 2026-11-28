@@ -127,6 +127,18 @@ trail.
   `AccuracyReport`. v1.5 transitional fields on Verdict:
   `verdict_type`, `pipeline_latency_ms`, `chain_depth`, `parent_ids`,
   `service`.
+- Decision id and relations (opensrm-duy9, from the opensrm-7t3q
+  ruling): `Verdict.decision_id` is the optional `nthlayer.decision.id`
+  (A1 §4.1) of a verdict that is a decision. `Verdict.relations` is a
+  list of `Relation(kind, id, target_kind)`. `RELATION_RULES` is the
+  one table, kind → (allowed target kinds, retains target);
+  `VALID_RELATION_KINDS`, the kind / target check in `Relation` and
+  `RELATION_KINDS_RETAINING_TARGET` are derived from it. A pair outside
+  the table is a ValueError at construction and in `from_dict`, so a
+  stored verdict with one does not load. `parent_ids` is
+  verdict-to-verdict chain lineage only; assessment ids go in
+  `relations`. That rule is documented, not checked (id shape cannot
+  tell the two apart).
 - Constants: `VALID_SUBJECT_TYPES`, `VALID_ACTIONS`,
   `VALID_OUTCOME_STATUSES`, `VALID_VERDICT_TYPES`, `TTL_DEFAULT=90d`.
   Note: `assessment` is **not** a verdict_type (removed in
