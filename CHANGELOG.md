@@ -4,6 +4,13 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [5.13.0](https://github.com/rsionnach/nthlayer-common/compare/v5.12.4...v5.13.0) (2026-11-28)
+
+
+### Features
+
+* Verdict gains decision_id and typed relations [opensrm-duy9] ([7ca1c0c](https://github.com/rsionnach/nthlayer-common/commit/7ca1c0cf49e416f0e632744715c97bedddd9fc1a))
+
 ## [5.12.4](https://github.com/rsionnach/nthlayer-common/compare/v5.12.3...v5.12.4) (2026-11-28)
 
 
