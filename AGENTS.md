@@ -25,6 +25,15 @@ uv run ruff check src/ tests/          # lint
 
 Ecosystem testing conventions: [../nthlayer/docs/testing.md](../nthlayer/docs/testing.md).
 
+Tests that read the OpenSRM spec find its checkout through
+`tests/conftest.py` (opensrm-47tt): `../opensrm` by default (the
+`opensrm_spec_dir` ini option in `pyproject.toml`), or `OPENSRM_SPEC_DIR`,
+an absolute path, for a checkout or worktree somewhere else. A missing
+checkout is a collection error, never a skip. Only
+`tests/test_manifest_v2_archetypes.py` uses the finder so far; the other
+spec-reading test files still resolve `<ecosystem>/opensrm` from their own
+location (opensrm-xt9b).
+
 ## Lint floor (frozen)
 
 ```
