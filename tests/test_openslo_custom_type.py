@@ -173,6 +173,9 @@ def test_no_indicator_and_no_matching_name_says_what_openslo_requires():
         pytest.param(_threshold("   "), id="blank-query"),
         pytest.param(_threshold(None), id="null-query"),
         pytest.param(_threshold(30), id="number-for-a-query"),
+        pytest.param(_threshold(["max(stream_consumer_lag_seconds)"]), id="list-for-a-query"),
+        pytest.param(_threshold({"promql": LAG}), id="mapping-for-a-query"),
+        pytest.param(_threshold(True), id="boolean-for-a-query"),
         pytest.param(
             {"spec": {"ratioMetric": {"raw": {"metricSource": {"spec": {"query": LAG}}}, "rawType": "success"}}},
             id="raw-ratio",
@@ -188,6 +191,9 @@ def test_an_indicator_with_no_query_to_carry_is_not_custom(indicator):
     message = str(raised.value)
     assert "enrichment-consumer-lag" in message
     assert "slo-type" not in message
+    # The document does declare an indicator: the refusal must not say it
+    # has none.
+    assert "has no indicator" not in message
 
 
 _RAW_RATIO = {"raw": {"metricSource": {"spec": {"query": LAG}}}, "rawType": "success"}
@@ -252,7 +258,30 @@ def test_an_indicator_ref_alone_is_not_custom():
     with pytest.raises(OpenSLOParseError) as raised:
         _parse(_slo("enrichment-consumer-lag", indicatorRef="consumer-lag-sli", objective=BELOW_30))
 
-    assert "indicatorRef" in str(raised.value)
+    message = str(raised.value)
+    # It is told the reference is not resolved, not that it declared nothing.
+    assert "an indicatorRef is not resolved" in message
+    assert "has no indicator" not in message
+
+
+def test_the_two_refusals_say_different_things():
+    """Ruling (b): only the SLO that declares neither indicator nor
+    indicatorRef is told OpenSLO requires one of them."""
+    with pytest.raises(OpenSLOParseError) as nothing_declared:
+        _parse(_slo("enrichment-consumer-lag", objective=BELOW_30))
+    with pytest.raises(OpenSLOParseError) as nothing_readable:
+        _parse(
+            _slo(
+                "enrichment-consumer-lag",
+                indicator={"spec": {"thresholdMetric": {}}},
+                objective=BELOW_30,
+            )
+        )
+
+    assert "has no indicator" in str(nothing_declared.value)
+    assert "OpenSLO requires indicator or indicatorRef" in str(nothing_declared.value)
+    assert "has no indicator" not in str(nothing_readable.value)
+    assert "no query could be read" in str(nothing_readable.value)
 
 
 # =============================================================================
