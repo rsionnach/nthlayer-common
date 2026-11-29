@@ -4,6 +4,13 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [5.13.1](https://github.com/rsionnach/nthlayer-common/compare/v5.13.0...v5.13.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* OpenSLO with an unconventional indicator is custom [opensrm-47tt] ([4373031](https://github.com/rsionnach/nthlayer-common/commit/4373031db81fbc1a01aff831673e1f6dde01069b))
+
 ## [5.13.0](https://github.com/rsionnach/nthlayer-common/compare/v5.12.4...v5.13.0) (2026-11-28)
 
 
