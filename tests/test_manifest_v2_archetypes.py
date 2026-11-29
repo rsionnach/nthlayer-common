@@ -24,33 +24,30 @@ import json
 from pathlib import Path
 from typing import Any
 
+import jsonschema
 import pytest
 import yaml
+from conftest import opensrm_spec_dir
 
 from nthlayer_common.manifest import ReliabilityManifest, load_manifest
+from nthlayer_common.manifest.parser.v2 import OpenSRMV2ParseError, parse_opensrm_v2
 
-# File path: <ecosystem>/nthlayer-common/tests/test_manifest_v2_archetypes.py
-# parents: [0]=tests/ [1]=nthlayer-common/ [2]=<ecosystem>/
-# The opensrm spec repo is a sibling checkout in the ecosystem workspace.
-ECOSYSTEM_ROOT = Path(__file__).resolve().parents[2]
-SPEC_V2_DIR = ECOSYSTEM_ROOT / "opensrm" / "spec" / "v2"
+# The spec checkout comes from tests/conftest.py: OPENSRM_SPEC_DIR, else the
+# opensrm_spec_dir ini option (the sibling checkout). When it is missing,
+# importing this module fails, so the module errors at collection. It used
+# to skip itself, which left the suite green with the seam untested.
+SPEC_V2_DIR = opensrm_spec_dir() / "spec" / "v2"
 EXAMPLES_DIR = SPEC_V2_DIR / "examples" / "services"
 SCHEMA_PATH = SPEC_V2_DIR / "schema.json"
 
 
 def _archetype_paths() -> list[Path]:
-    if not EXAMPLES_DIR.is_dir():
-        return []
     return sorted(p for p in EXAMPLES_DIR.iterdir() if p.suffix in (".yaml", ".yml"))
 
 
-# Skip the module when opensrm isn't sibling-checked-out (e.g. nthlayer-common
-# built standalone in a CI matrix). The seam is only observable when both
-# repos are present.
-pytestmark = pytest.mark.skipif(
-    not _archetype_paths() or not SCHEMA_PATH.is_file(),
-    reason="opensrm/spec/v2 not present in this checkout layout",
-)
+# Every parametrize list below is built from this. An examples directory
+# with no examples in it must not read as "nothing to test".
+assert _archetype_paths(), f"no archetype examples in {EXAMPLES_DIR}"
 
 
 def _schema() -> dict[str, Any]:
@@ -65,8 +62,6 @@ def test_archetype_validates_against_schema(spec_path: Path):
     It is here so that a future change breaking the schema half fails in
     the same file as the parser half, rather than only in opensrm's CI.
     """
-    jsonschema = pytest.importorskip("jsonschema")
-
     document = yaml.safe_load(spec_path.read_text())
     validator = jsonschema.Draft7Validator(_schema())
     errors = sorted(validator.iter_errors(document), key=lambda e: e.path)
@@ -105,26 +100,6 @@ _KNOWN_DIVERGENCE = {
     "api.yaml": (
         "opensrm-1qy1: $ref './slos/checkout-latency-p99.yaml' names a file "
         "that does not exist in the spec repo"
-    ),
-    "batch.yaml": (
-        "opensrm-9bil: parser requires metadata.labels.tier; this example "
-        "ships no labels block, and the schema makes labels optional"
-    ),
-    "database.yaml": (
-        "opensrm-9bil: parser requires metadata.labels.tier; this example "
-        "ships no labels block, and the schema makes labels optional"
-    ),
-    "ai-gate-without-judgment-slos.yaml": (
-        "opensrm-9bil: parser requires metadata.labels.tier; this example "
-        "ships no labels block, and the schema makes labels optional"
-    ),
-    "stream.yaml": (
-        "opensrm-47tt: parser infers classical slo_type from the SLO name, "
-        "and 'enrichment-consumer-lag' matches no known pattern"
-    ),
-    "worker.yaml": (
-        "opensrm-47tt: parser infers classical slo_type from the SLO name, "
-        "and 'reconciliation-success-rate' matches no known pattern"
     ),
 }
 
@@ -188,6 +163,80 @@ def test_archetype_parses_with_declared_type(spec_path: Path):
         f"{spec_path.name}: declared spec.service.type={declared!r} but "
         f"parser produced type={manifest.type!r}"
     )
+
+
+# =============================================================================
+# stream.yaml: each part the parser depends on, broken one at a time
+# =============================================================================
+#
+# opensrm-n5rq gave stream.yaml its indicators and a valid tier, but no
+# check in the spec repo reads them (validate.sh stays green whatever they
+# say), and until opensrm-47tt the parser refused the file before reaching
+# them. These are the mutations that gate could not run. Each takes the
+# shipped file, changes one thing in memory and asserts the parser notices;
+# the first test is the control, so a file that stopped loading for another
+# reason cannot make the refusals pass.
+
+STREAM = EXAMPLES_DIR / "stream.yaml"
+_CUSTOM_SLO = "enrichment-consumer-lag"
+
+
+def _stream_document() -> dict[str, Any]:
+    return yaml.safe_load(STREAM.read_text())
+
+
+def _stream_slo(document: dict[str, Any], name: str) -> dict[str, Any]:
+    (slo,) = [s for s in document["spec"]["slo"] if s["metadata"]["name"] == name]
+    return slo
+
+
+def _tier_back_to_important(document: dict[str, Any]) -> None:
+    document["metadata"]["labels"]["tier"] = "important"
+
+
+def _rename_metric_source(document: dict[str, Any]) -> None:
+    threshold = _stream_slo(document, _CUSTOM_SLO)["spec"]["indicator"]["spec"]["thresholdMetric"]
+    threshold["metricSrc"] = threshold.pop("metricSource")
+
+
+def _wrong_op(document: dict[str, Any]) -> None:
+    (objective,) = _stream_slo(document, _CUSTOM_SLO)["spec"]["objectives"]
+    assert objective["op"] == "lt"
+    objective["op"] = "approximately"
+
+
+def _remove_indicator(document: dict[str, Any]) -> None:
+    del _stream_slo(document, _CUSTOM_SLO)["spec"]["indicator"]
+
+
+def test_stream_example_loads_with_its_lag_slo_as_custom():
+    manifest = parse_opensrm_v2(_stream_document())
+
+    assert {slo.name: slo.slo_type for slo in manifest.slos} == {
+        "enrichment-consumer-lag": "custom",
+        "enrichment-throughput": "throughput",
+    }
+    assert manifest.tier == "standard"
+
+
+# The tier is refused by the manifest model, the three SLO mutations by the
+# parser.
+@pytest.mark.parametrize(
+    ("mutate", "refusal"),
+    [
+        (_tier_back_to_important, ValueError),
+        (_rename_metric_source, OpenSRMV2ParseError),
+        (_wrong_op, OpenSRMV2ParseError),
+        (_remove_indicator, OpenSRMV2ParseError),
+    ],
+    ids=["tier_back_to_important", "rename_metric_source", "wrong_op", "remove_indicator"],
+)
+def test_stream_example_is_refused_once_mutated(mutate, refusal):
+    document = _stream_document()
+    mutate(document)
+
+    with pytest.raises(refusal):
+        parse_opensrm_v2(document)
 
 
 # =============================================================================

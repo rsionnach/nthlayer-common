@@ -10,6 +10,7 @@ OpenSLO spec: https://github.com/OpenSLO/OpenSLO
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any
 
@@ -219,6 +220,7 @@ def _parse_openslo_document(data: dict[str, Any]) -> SLODefinition:
             threshold.get("metricSource", {}), f"OpenSLO '{name}': thresholdMetric.metricSource"
         )
         indicator_query = _extract_query(metric_source)
+    threshold_query = indicator_query if threshold is not None and not ratio else None
 
     # Direct query (non-standard but common extension)
     if not indicator_query:
@@ -237,7 +239,23 @@ def _parse_openslo_document(data: dict[str, Any]) -> SLODefinition:
     # Infer slo_type from the objective/indicator shape
     slo_type = _infer_openslo_type(
         name, target, indicator_query, total_query, good_query, objective, bad_query=bad_query,
+        declares_indicator=bool(indicator) or spec.get("indicatorRef") is not None,
     )
+    if slo_type == "custom":
+        # A custom SLO did not load before opensrm-47tt, so nothing here
+        # refuses an SLO that loaded; the SLOs typed by a convention above
+        # keep loading as they did.
+        #
+        # The query must come from the metric the indicator declares. A
+        # ratioMetric that gave no ratio (a raw one) or a thresholdMetric
+        # that gave no query (empty, or its metricSource misnamed) is not
+        # made custom by a direct query written beside it.
+        if ratio is not None or (threshold is not None and not _is_query(threshold_query)):
+            raise _no_query_to_carry(name)
+        if threshold is not None:
+            # Nothing here knows what a custom SLO's query returns, so the
+            # objective's comparison is all that says what a good reading is.
+            _check_threshold_objective(name, objective)
 
     # Extract window from timeWindow if present
     window = "30d"
@@ -406,12 +424,23 @@ def _infer_openslo_type(
     objective: dict[str, Any],
     *,
     bad_query: str | None = None,
+    declares_indicator: bool = False,
 ) -> str:
     """Infer slo_type from OpenSLO document content.
 
     A ratio metric is total plus good or bad (OpenSLO takes either).
 
-    Raises OpenSLOParseError if ambiguous.
+    OpenSLO has no SLO type; this is NthLayer's own. The conventions below
+    come first and are unchanged: a ratio is availability, a quantile or
+    duration query is latency, and a name that says what it measures is
+    taken at its word. An SLO that matches none of them and has an
+    indicator with a query is ``custom``: it loads as declared, and nothing
+    is assumed about what its query returns (opensrm-47tt). Before, it was
+    refused, which also refused the spec's own worker and stream examples.
+
+    Raises OpenSLOParseError for an SLO that matches no convention and has
+    no query to carry: it has nothing to measure. *declares_indicator* only
+    picks the message.
     """
     name_lower = name.lower()
     is_ratio = bool(total_query and (good_query or bad_query))
@@ -448,7 +477,60 @@ def _infer_openslo_type(
     if is_ratio:
         return "availability"
 
-    raise OpenSLOParseError(
-        f"Cannot infer slo_type for OpenSLO '{name}'. The indicator shape "
-        f"is ambiguous. Add an opensrm.nthlayer.io/slo-type annotation."
+    if _is_query(indicator_query):
+        return "custom"
+
+    if not declares_indicator:
+        raise OpenSLOParseError(
+            f"Cannot infer slo_type for OpenSLO '{name}': it has no indicator. "
+            "OpenSLO requires indicator or indicatorRef, and this name does not "
+            "say what the SLO measures."
+        )
+    raise _no_query_to_carry(name)
+
+
+def _no_query_to_carry(name: str) -> OpenSLOParseError:
+    return OpenSLOParseError(
+        f"Cannot infer slo_type for OpenSLO '{name}': no query could be read "
+        "from its indicator (a ratioMetric with total and good or bad, or a "
+        "thresholdMetric with metricSource.spec.query; an indicatorRef is not "
+        "resolved), and this name does not say what the SLO measures."
     )
+
+
+# OpenSLO v1, objectives[]: "op: lte | gte | lt | gt" and "value: numeric",
+# both needed with a thresholdMetric (tests/fixtures/openslo/threshold-metric-v1.md).
+_THRESHOLD_OPS = ("lte", "gte", "lt", "gt")
+
+
+def _check_threshold_objective(name: str, objective: dict[str, Any]) -> None:
+    """Refuse a thresholdMetric objective without a usable op and value."""
+    op = objective.get("op")
+    if not isinstance(op, str) or op not in _THRESHOLD_OPS:
+        raise OpenSLOParseError(
+            f"OpenSLO '{name}': an objective on a thresholdMetric needs op, one of "
+            f"{', '.join(_THRESHOLD_OPS)}; got {_said(op)}"
+        )
+    value = objective.get("value")
+    is_number = isinstance(value, int | float) and not isinstance(value, bool)
+    if not is_number or (isinstance(value, float) and not math.isfinite(value)):
+        raise OpenSLOParseError(
+            f"OpenSLO '{name}': an objective on a thresholdMetric needs value, a "
+            f"finite number to compare the reading with; got {_said(value)}"
+        )
+
+
+def _said(value: Any) -> str:
+    """*value* for an error message: short text and non-finite numbers as
+    written, anything else by its shape."""
+    if value is None:
+        return "none"
+    if isinstance(value, str) and len(value) <= 40:
+        return repr(value)
+    if isinstance(value, float):
+        return repr(value)
+    return shape(value)
+
+
+def _is_query(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
