@@ -195,6 +195,11 @@ def from_dict(data: dict) -> Verdict:
             at=_parse_datetime(override_data.get("at"), "outcome.override.at"),
             action=override_data.get("action"),
             reasoning=override_data.get("reasoning"),
+            # The override audit fields (spec §4, A1 §4.2) that to_dict
+            # writes; before opensrm-c76k they were lost on every read.
+            original_action=override_data.get("original_action"),
+            confidence_at_decision=override_data.get("confidence_at_decision"),
+            source_system=override_data.get("source_system"),
         ) if override_data else None,
         ground_truth=GroundTruth(
             signal=ground_truth_data.get("signal"),
