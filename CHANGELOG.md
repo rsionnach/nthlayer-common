@@ -4,6 +4,13 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [5.13.2](https://github.com/rsionnach/nthlayer-common/compare/v5.13.1...v5.13.2) (2026-11-29)
+
+
+### Bug Fixes
+
+* from_dict keeps Override's three audit fields [opensrm-c76k] ([adf34a0](https://github.com/rsionnach/nthlayer-common/commit/adf34a0975fd245f54c259e84fcc0307c9cf531d))
+
 ## [5.13.1](https://github.com/rsionnach/nthlayer-common/compare/v5.13.0...v5.13.1) (2026-11-29)
 
 
