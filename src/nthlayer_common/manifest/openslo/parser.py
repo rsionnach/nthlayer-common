@@ -220,6 +220,7 @@ def _parse_openslo_document(data: dict[str, Any]) -> SLODefinition:
             threshold.get("metricSource", {}), f"OpenSLO '{name}': thresholdMetric.metricSource"
         )
         indicator_query = _extract_query(metric_source)
+    threshold_query = indicator_query if threshold is not None and not ratio else None
 
     # Direct query (non-standard but common extension)
     if not indicator_query:
@@ -240,13 +241,21 @@ def _parse_openslo_document(data: dict[str, Any]) -> SLODefinition:
         name, target, indicator_query, total_query, good_query, objective, bad_query=bad_query,
         declares_indicator=bool(indicator) or spec.get("indicatorRef") is not None,
     )
-    if slo_type == "custom" and threshold and not ratio:
-        # Nothing here knows what a custom SLO's query returns, so the
-        # objective's comparison is all that says what a good reading is.
-        # A custom SLO did not load before opensrm-47tt, so this refuses
-        # nothing that loaded; the SLOs typed by a convention above keep
-        # loading with or without op and value, as they did.
-        _check_threshold_objective(name, objective)
+    if slo_type == "custom":
+        # A custom SLO did not load before opensrm-47tt, so nothing here
+        # refuses an SLO that loaded; the SLOs typed by a convention above
+        # keep loading as they did.
+        #
+        # The query must come from the metric the indicator declares. A
+        # ratioMetric that gave no ratio (a raw one) or a thresholdMetric
+        # that gave no query (empty, or its metricSource misnamed) is not
+        # made custom by a direct query written beside it.
+        if ratio is not None or (threshold is not None and not _is_query(threshold_query)):
+            raise _no_query_to_carry(name)
+        if threshold is not None:
+            # Nothing here knows what a custom SLO's query returns, so the
+            # objective's comparison is all that says what a good reading is.
+            _check_threshold_objective(name, objective)
 
     # Extract window from timeWindow if present
     window = "30d"
@@ -477,7 +486,11 @@ def _infer_openslo_type(
             "OpenSLO requires indicator or indicatorRef, and this name does not "
             "say what the SLO measures."
         )
-    raise OpenSLOParseError(
+    raise _no_query_to_carry(name)
+
+
+def _no_query_to_carry(name: str) -> OpenSLOParseError:
+    return OpenSLOParseError(
         f"Cannot infer slo_type for OpenSLO '{name}': no query could be read "
         "from its indicator (a ratioMetric with total and good or bad, or a "
         "thresholdMetric with metricSource.spec.query; an indicatorRef is not "

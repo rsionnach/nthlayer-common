@@ -190,6 +190,62 @@ def test_an_indicator_with_no_query_to_carry_is_not_custom(indicator):
     assert "slo-type" not in message
 
 
+_RAW_RATIO = {"raw": {"metricSource": {"spec": {"query": LAG}}}, "rawType": "success"}
+
+
+@pytest.mark.parametrize(
+    "indicator_spec",
+    [
+        pytest.param({"thresholdMetric": {}, "query": LAG}, id="empty-threshold"),
+        pytest.param(
+            {"thresholdMetric": {"metricSrc": {"spec": {"query": LAG}}}, "query": LAG},
+            id="misnamed-threshold",
+        ),
+        pytest.param(
+            {"thresholdMetric": {"metricSource": {"spec": {"query": "  "}}}, "query": LAG},
+            id="blank-threshold-query",
+        ),
+        pytest.param(
+            {"thresholdMetric": {}, "metricSource": {"spec": {"query": LAG}}},
+            id="empty-threshold-beside-a-metric-source",
+        ),
+        pytest.param({"ratioMetric": _RAW_RATIO, "query": LAG}, id="raw-ratio"),
+        pytest.param(
+            {"ratioMetric": _RAW_RATIO, "metricSource": {"spec": {"query": LAG}}},
+            id="raw-ratio-beside-a-metric-source",
+        ),
+    ],
+)
+def test_a_direct_query_does_not_make_a_malformed_metric_custom(indicator_spec):
+    """``indicator.spec.query`` is this parser's own extension. Written
+    beside a ratioMetric or thresholdMetric that gave no query, it must not
+    turn the SLO custom: the declared metric is malformed, with or without a
+    usable comparison on the objective."""
+    document = _slo(
+        "enrichment-consumer-lag", indicator={"spec": indicator_spec}, objective=BELOW_30
+    )
+
+    with pytest.raises(OpenSLOParseError) as raised:
+        _parse(document)
+
+    assert "enrichment-consumer-lag" in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    "indicator_spec",
+    [
+        pytest.param({"query": LAG}, id="query"),
+        pytest.param({"metricSource": {"spec": {"query": LAG}}}, id="metric-source"),
+    ],
+)
+def test_a_direct_query_alone_is_custom_and_needs_no_comparison(indicator_spec):
+    """No thresholdMetric is declared, so OpenSLO's op and value rule for
+    one does not apply."""
+    slo = _parse(_slo("enrichment-consumer-lag", indicator={"spec": indicator_spec}))
+
+    assert (slo.slo_type, slo.indicator_query) == ("custom", LAG)
+
+
 def test_an_indicator_ref_alone_is_not_custom():
     """OpenSLO allows indicatorRef in place of indicator; this parser does
     not resolve one, so there is no query to carry."""
