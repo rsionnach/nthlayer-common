@@ -87,6 +87,13 @@ CONSTRUCTION_REFUSES = [
 
 ALL_REFUSED = [(case_id, mutate) for case_id, mutate, _, _ in READER_REFUSES] + CONSTRUCTION_REFUSES
 
+# Guards: each collection-time parametrize source is asserted non-empty at
+# import, so an empty list fails here, named, rather than relying only on
+# pyproject's fail_at_collect. Round 0's unguarded_parametrize check
+# (nthlayer/scripts/r5_provenance_checks.py) requires them.
+assert READER_REFUSES, "empty parametrize source: READER_REFUSES"
+assert ALL_REFUSED, "empty parametrize source: ALL_REFUSED"
+
 
 def test_the_case_lists_are_the_ones_described():
     assert len(READER_REFUSES) == 7
