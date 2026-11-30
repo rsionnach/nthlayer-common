@@ -124,7 +124,7 @@ trail.
 
 - Models (dataclasses): `Verdict`, `Producer`, `Subject`, `Judgment`,
   `Outcome`, `Lineage`, `Metadata`, `Override`, `GroundTruth`,
-  `AccuracyReport`. v1.5 transitional fields on Verdict:
+  `Relation`, `RelationRule`, `AccuracyReport`. v1.5 transitional fields on Verdict:
   `verdict_type`, `pipeline_latency_ms`, `chain_depth`, `parent_ids`,
   `service`.
 - Decision id and relations (opensrm-duy9, from the opensrm-7t3q
@@ -132,15 +132,21 @@ trail.
   (A1 §4.1) of a verdict that is a decision. `Verdict.relations` is a
   list of `Relation(kind, id, target_kind)`. `RELATION_RULES` is the
   one table, kind → (allowed target kinds, retains target);
-  `VALID_RELATION_KINDS`, the kind / target check in `Relation` and
-  `RELATION_KINDS_RETAINING_TARGET` are derived from it. A pair outside
-  the table is a ValueError at construction and in `from_dict`, so a
-  stored verdict with one does not load. `parent_ids` is
+  `VALID_RELATION_KINDS`, `VALID_RELATION_TARGET_KINDS`, the kind /
+  target check in `Relation` and `RELATION_KINDS_RETAINING_TARGET` are
+  derived from it. A pair outside the table is a ValueError at
+  construction and in `from_dict`, so a stored verdict with one does not
+  load. `decision_id` and `relations` are checked again by `to_dict`
+  (opensrm-he37): Verdict is mutable, so a value set after construction
+  is refused when the verdict is written, by `SQLiteVerdictStore.put`
+  among others, rather than stored to fail every later read. `parent_ids` is
   verdict-to-verdict chain lineage only; assessment ids go in
   `relations`. That rule is documented, not checked (id shape cannot
   tell the two apart).
 - Constants: `VALID_SUBJECT_TYPES`, `VALID_ACTIONS`,
-  `VALID_OUTCOME_STATUSES`, `VALID_VERDICT_TYPES`, `TTL_DEFAULT=90d`.
+  `VALID_OUTCOME_STATUSES`, `VALID_VERDICT_TYPES`, `TTL_DEFAULT=90d`,
+  and the relation constants `RELATION_RULES`, `VALID_RELATION_KINDS`,
+  `VALID_RELATION_TARGET_KINDS`, `RELATION_KINDS_RETAINING_TARGET`.
   Note: `assessment` is **not** a verdict_type (removed in
   opensrm-saun.1.2) — topology_drift/contract_divergence/
   correlation_snapshot are observations → ASSESSMENT_KINDS.

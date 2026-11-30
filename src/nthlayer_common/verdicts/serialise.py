@@ -46,7 +46,17 @@ def to_dict(verdict: Verdict) -> dict:
     Verdict dataclass keeps its internal names; this rename happens only
     at the serialisation boundary. ``from_dict`` accepts both old and new
     names for round-trip compat with stored data.
+
+    Raises ValueError when ``decision_id`` or ``relations`` was set, after
+    construction, to a value construction refuses: the verdict is refused
+    here rather than stored where ``from_dict`` may refuse it.
     """
+    try:
+        verdict._check_decision_fields()
+    except ValueError as refusal:
+        # Name the verdict: at write time the caller may be a store or a
+        # batch loop that no longer has it in hand.
+        raise ValueError(f"verdict {verdict.id!r}: {refusal}") from refusal
     d = asdict(verdict)
     if "timestamp" in d:
         d["created_at"] = d.pop("timestamp")

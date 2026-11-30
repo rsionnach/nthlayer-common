@@ -51,10 +51,6 @@ VALID_VERDICT_TYPES = frozenset({
 
 TTL_DEFAULT = 90 * 24 * 60 * 60  # 90 days in seconds
 
-# What a relation may point at.
-VALID_RELATION_TARGET_KINDS = frozenset({"verdict", "assessment"})
-
-
 class RelationRule(NamedTuple):
     """One row of the relation table: what a kind may point at, and whether
     a relation of that kind keeps its target alive under retention."""
@@ -66,8 +62,10 @@ class RelationRule(NamedTuple):
 # The relation table of the opensrm-7t3q ruling (decision 3 in
 # nthlayer/docs/superpowers/decisions/verdict-wire-shape.md), one row per
 # kind. Everything else about relation kinds is derived from it: the closed
-# set, the kind / target_kind check in Relation, and the retention set core
-# reads. Change the record first, then this table.
+# sets of kinds and target kinds, the kind / target_kind check in Relation,
+# and the retention set (RELATION_KINDS_RETAINING_TARGET, which core is to
+# read under opensrm-gz58; it does not yet). Change the record first, then
+# this table.
 RELATION_RULES: Mapping[str, RelationRule] = MappingProxyType({
     "outcome_of": RelationRule(frozenset({"verdict"}), retains_target=True),
     "reverses": RelationRule(frozenset({"verdict"}), retains_target=True),
@@ -82,6 +80,11 @@ RELATION_RULES: Mapping[str, RelationRule] = MappingProxyType({
 })
 
 VALID_RELATION_KINDS = frozenset(RELATION_RULES)
+
+# What a relation may point at: every target kind some row allows.
+VALID_RELATION_TARGET_KINDS = frozenset().union(
+    *(rule.target_kinds for rule in RELATION_RULES.values())
+)
 
 # Kinds whose target must outlive the verdict naming it.
 RELATION_KINDS_RETAINING_TARGET = frozenset(
@@ -267,6 +270,20 @@ class Verdict:
     relations: list[Relation] = field(default_factory=list)
 
     def __post_init__(self) -> None:
+        self._check_decision_fields()
+
+    def _check_decision_fields(self) -> None:
+        """Refuse a decision_id that is not a non-empty string, or relations
+        that is not a list of Relation.
+
+        Run at construction and again by ``to_dict``: a Verdict is mutable,
+        so a value set after construction (a dict appended to ``relations``,
+        say) is refused when the verdict is written, rather than stored where
+        ``from_dict`` may refuse it on every later read (opensrm-he37).
+
+        Private to the verdicts package, not to this class:
+        ``serialise.to_dict`` calls it, so renaming it breaks the write check.
+        """
         if self.decision_id is not None and (
             not isinstance(self.decision_id, str) or not self.decision_id
         ):
