@@ -10,11 +10,11 @@ from __future__ import annotations
 
 import warnings
 from decimal import Decimal
-from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
+from conftest import opensrm_spec_dir
 
 from nthlayer_common.manifest import load_manifest
 from nthlayer_common.manifest.parser.v2 import OpenSRMV2ParseError, parse_opensrm_v2
@@ -26,7 +26,7 @@ from nthlayer_common.manifest.target_validation import (
 )
 from nthlayer_common.manifest.v1_compat import convert_v1_contract
 
-INVALID_DIR = Path(__file__).resolve().parents[2] / "opensrm" / "spec" / "v2" / "tests" / "invalid"
+INVALID_DIR = opensrm_spec_dir() / "spec" / "v2" / "tests" / "invalid"
 
 
 def _manifest(**spec: Any) -> dict[str, Any]:

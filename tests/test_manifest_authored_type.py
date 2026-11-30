@@ -8,10 +8,10 @@ SERVICE_TYPE_ALIASES in nthlayer_common.manifest.models, the documented input co
 extension spelling is opensrm/spec/v2/examples/x-service-type.yaml's.
 """
 import dataclasses
-from pathlib import Path
 
 import pytest
 import yaml
+from conftest import opensrm_spec_dir
 
 from nthlayer_common.manifest import ReliabilityManifest, load_manifest
 from nthlayer_common.manifest.models import SERVICE_TYPE_ALIASES
@@ -19,7 +19,7 @@ from nthlayer_common.manifest.parser.loader import ManifestLoadError
 from nthlayer_common.manifest.parser.v1 import OpenSRMParseError, parse_srm_v1
 from nthlayer_common.manifest.parser.v2 import OpenSRMV2ParseError, parse_opensrm_v2
 
-OPENSRM = Path(__file__).resolve().parents[2] / "opensrm"
+OPENSRM = opensrm_spec_dir()
 X_TYPE_EXAMPLE = OPENSRM / "spec" / "v2" / "examples" / "x-service-type.yaml"
 # Literal on purpose (spec-facing fixture); test_aliases_fixture_covers_every_alias
 # fails when a new alias is added to SERVICE_TYPE_ALIASES without coverage here.

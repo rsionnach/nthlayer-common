@@ -4,18 +4,17 @@ The EXPECTED unmapped lists are derived from each example file's keys and the
 §4 mapping table of the pnmv design, not from the converter's output.
 """
 import json
-from pathlib import Path
 
 import jsonschema
 import pytest
 import yaml
+from conftest import opensrm_spec_dir
 
 from nthlayer_common.manifest import ManifestLoadError, is_manifest_file, load_manifest
 from nthlayer_common.manifest.opensrm_v1 import convert_opensrm_v1_to_v2
 from nthlayer_common.manifest.parser.v2 import parse_opensrm_v2
 
-# parents: [0]=tests/ [1]=nthlayer-common/ [2]=<ecosystem>/
-OPENSRM = Path(__file__).resolve().parents[2] / "opensrm"
+OPENSRM = opensrm_spec_dir()
 EXAMPLES = OPENSRM / "examples"
 V2_SCHEMA = OPENSRM / "spec" / "v2" / "schema.json"
 REFERENCE = OPENSRM / "spec" / "v2" / "examples" / "migration" / "api-full-v2.yaml"
@@ -118,6 +117,12 @@ def test_every_expected_path_has_a_reason_and_every_reason_is_used():
     used = {_generic(p) for _, paths in EXPECTED.values() for p in paths}
     assert used == set(REASONS)
 
+
+# Guards: each collection-time parametrize source is asserted non-empty at
+# import, so an empty list fails here, named, rather than relying only on
+# pyproject's fail_at_collect. Round 0's unguarded_parametrize check
+# (nthlayer/scripts/r5_provenance_checks.py) requires them.
+assert sorted(EXPECTED), "empty parametrize source: sorted(EXPECTED)"
 
 @pytest.mark.parametrize("name", sorted(EXPECTED))
 def test_example_unmapped_reasons_and_kinds_are_the_specific_ones(name):

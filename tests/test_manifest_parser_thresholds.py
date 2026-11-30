@@ -14,6 +14,7 @@ from typing import Any
 import jsonschema
 import pytest
 import yaml
+from conftest import opensrm_spec_dir
 
 from nthlayer_common.manifest.models import OutcomeSignal, ThresholdMeasurement
 from nthlayer_common.manifest.parser.v2 import (
@@ -22,8 +23,7 @@ from nthlayer_common.manifest.parser.v2 import (
     parse_opensrm_v2_file,
 )
 
-# parents: [0]=tests/ [1]=nthlayer-common/ [2]=<ecosystem>/
-SCHEMA_PATH = Path(__file__).resolve().parents[2] / "opensrm" / "spec" / "v2" / "schema.json"
+SCHEMA_PATH = opensrm_spec_dir() / "spec" / "v2" / "schema.json"
 
 
 def _forbidden_threshold_keys() -> list[str]:
@@ -319,6 +319,12 @@ def test_stability_measurement_has_no_slo_only_fields():
 def test_forbidden_keys_were_derived():
     assert FORBIDDEN_KEYS, "no forbidden keys derived from schema.json"
 
+
+# Guards: each collection-time parametrize source is asserted non-empty at
+# import, so an empty list fails here, named, rather than relying only on
+# pyproject's fail_at_collect. Round 0's unguarded_parametrize check
+# (nthlayer/scripts/r5_provenance_checks.py) requires them.
+assert FORBIDDEN_KEYS, "empty parametrize source: FORBIDDEN_KEYS"
 
 @pytest.mark.parametrize("key", FORBIDDEN_KEYS)
 def test_forbidden_keys_surface_as_the_parser_error(key):

@@ -10,14 +10,14 @@ dotted path of inline properties (``"Instrumentation.events"`` is the
 names an array property's item object, ``"SLOs.openslo[]"``).
 """
 import json
-from pathlib import Path
 
 import pytest
+from conftest import opensrm_spec_dir
 
 from nthlayer_common.manifest.opensrm_v1 import _SECTIONS
 
-V1_SCHEMA = Path(__file__).resolve().parents[2] / "opensrm" / "spec" / "v1" / "schema.json"
-DEFINITIONS = json.loads(V1_SCHEMA.read_text())["definitions"] if V1_SCHEMA.is_file() else {}
+V1_SCHEMA = opensrm_spec_dir() / "spec" / "v1" / "schema.json"
+DEFINITIONS = json.loads(V1_SCHEMA.read_text())["definitions"]
 
 
 def _deref(node: dict) -> dict:
@@ -43,6 +43,12 @@ def test_the_v1_schema_is_present_and_the_sections_are_not_vacuous():
     assert V1_SCHEMA.is_file()
     assert len(_SECTIONS) == 24
 
+
+# Guards: each collection-time parametrize source is asserted non-empty at
+# import, so an empty list fails here, named, rather than relying only on
+# pyproject's fail_at_collect. Round 0's unguarded_parametrize check
+# (nthlayer/scripts/r5_provenance_checks.py) requires them.
+assert sorted(_SECTIONS), "empty parametrize source: sorted(_SECTIONS)"
 
 @pytest.mark.parametrize("section", sorted(_SECTIONS))
 def test_section_covers_the_schema_both_ways(section):

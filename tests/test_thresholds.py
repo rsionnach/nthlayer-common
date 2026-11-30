@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import opensrm_spec_dir
 
 from nthlayer_common.manifest.models import OutcomeSignal
 from nthlayer_common.manifest.thresholds import (
@@ -169,6 +170,12 @@ def test_check_type_fields_accepts_the_schema_shapes(threshold_type, entry):
     check_type_fields(threshold_type, entry)
 
 
+# Guards: each collection-time parametrize source is asserted non-empty at
+# import, so an empty list fails here, named, rather than relying only on
+# pyproject's fail_at_collect. Round 0's unguarded_parametrize check
+# (nthlayer/scripts/r5_provenance_checks.py) requires them.
+assert FORBIDDEN_THRESHOLD_KEYS, "empty parametrize source: FORBIDDEN_THRESHOLD_KEYS"
+
 @pytest.mark.parametrize("key", FORBIDDEN_THRESHOLD_KEYS)
 @pytest.mark.parametrize(
     ("threshold_type", "entry"),
@@ -217,8 +224,7 @@ def test_a_huge_integer_bound_is_a_range_error_not_an_overflow():
         parse_bounds("stability", {"maximum_drift": 10**400})
 
 
-# parents: [0]=tests/ [1]=nthlayer-common/ [2]=<ecosystem>/
-_SPEC_V2 = Path(__file__).resolve().parents[2] / "opensrm" / "spec" / "v2"
+_SPEC_V2 = opensrm_spec_dir() / "spec" / "v2"
 _THRESHOLD_EXAMPLES = _SPEC_V2 / "examples" / "judgment-thresholds"
 _AI_GATE = _SPEC_V2 / "examples" / "services" / "ai-gate.yaml"
 
@@ -248,6 +254,8 @@ def _bare_ai_gate(entries: list[Any]) -> dict[str, Any]:
         },
     }
 
+
+assert _threshold_sources(), "empty parametrize source: _threshold_sources()"
 
 @pytest.mark.parametrize("source", _threshold_sources(), ids=lambda p: p.name)
 def test_threshold_to_v2_entry_round_trips_the_spec_examples(source):
@@ -414,6 +422,8 @@ def test_threshold_entries_are_closed(threshold_type, entry, key):
     with pytest.raises(ValueError, match=rf"'{key}'.*§5\.5"):
         check_type_fields(threshold_type, entry)
 
+
+assert list(THRESHOLD_BOUNDS), "empty parametrize source: list(THRESHOLD_BOUNDS)"
 
 @pytest.mark.parametrize("threshold_type", list(THRESHOLD_BOUNDS))
 def test_type_and_bounds_are_always_allowed(threshold_type):

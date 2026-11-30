@@ -21,6 +21,7 @@ from typing import Any
 import jsonschema
 import pytest
 import yaml
+from conftest import opensrm_spec_dir
 
 from nthlayer_common.manifest import (
     V2_JUDGMENT_SLO_TYPES,
@@ -44,10 +45,10 @@ from nthlayer_common.manifest.thresholds import (
     check_type_fields,
 )
 
-# parents: [0]=tests/ [1]=nthlayer-common/ [2]=<ecosystem>/
-SPEC_V2_DIR = Path(__file__).resolve().parents[2] / "opensrm" / "spec" / "v2"
+SPEC_V2_DIR = opensrm_spec_dir() / "spec" / "v2"
 SCHEMA_PATH = SPEC_V2_DIR / "schema.json"
 THRESHOLD_EXAMPLES_DIR = SPEC_V2_DIR / "examples" / "judgment-thresholds"
+THRESHOLD_EXAMPLES = sorted(THRESHOLD_EXAMPLES_DIR.glob("*.yaml"))
 INVALID_DIR = SPEC_V2_DIR / "tests" / "invalid"
 
 
@@ -208,6 +209,12 @@ def test_the_7zpz_negatives_are_present():
     assert len(_NEGATIVES) >= 26, f"expected n67-n92 in {INVALID_DIR}, found {len(_NEGATIVES)}"
 
 
+# Guards: each collection-time parametrize source is asserted non-empty at
+# import, so an empty list fails here, named, rather than relying only on
+# pyproject's fail_at_collect. Round 0's unguarded_parametrize check
+# (nthlayer/scripts/r5_provenance_checks.py) requires them.
+assert _NEGATIVES, "empty parametrize source: _NEGATIVES"
+
 @pytest.mark.parametrize("fixture", _NEGATIVES, ids=lambda p: p.name)
 def test_7zpz_negatives_are_rejected_by_the_schema_and_the_parser(fixture: Path):
     """Both halves of the seam reject the same bytes, and the parser rejects
@@ -229,9 +236,11 @@ def test_7zpz_negatives_are_rejected_by_the_schema_and_the_parser(fixture: Path)
     parse_opensrm_v2(control, base_dir=fixture.parent)
 
 
+assert THRESHOLD_EXAMPLES, "empty parametrize source: THRESHOLD_EXAMPLES"
+
 @pytest.mark.parametrize(
     "example",
-    sorted(THRESHOLD_EXAMPLES_DIR.glob("*.yaml")),
+    THRESHOLD_EXAMPLES,
     ids=lambda p: p.name,
 )
 def test_threshold_examples_validate_against_the_schema(example: Path):
@@ -320,7 +329,7 @@ def _parse_example(example: Path, doc: dict[str, Any], tmp_path: Path):
 
 @pytest.mark.parametrize(
     "example",
-    sorted(THRESHOLD_EXAMPLES_DIR.glob("*.yaml")),
+    THRESHOLD_EXAMPLES,
     ids=lambda p: p.name,
 )
 def test_threshold_examples_parse_to_the_declared_bounds(example: Path, tmp_path: Path):
