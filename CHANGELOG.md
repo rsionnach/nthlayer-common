@@ -4,6 +4,13 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [5.13.3](https://github.com/rsionnach/nthlayer-common/compare/v5.13.2...v5.13.3) (2026-11-30)
+
+
+### Bug Fixes
+
+* to_dict re-checks decision_id and relations (opensrm-he37) ([8437c47](https://github.com/rsionnach/nthlayer-common/commit/8437c4721e9a10776eabc91d2b4b95939b262167))
+
 ## [5.13.2](https://github.com/rsionnach/nthlayer-common/compare/v5.13.1...v5.13.2) (2026-11-29)
 
 
