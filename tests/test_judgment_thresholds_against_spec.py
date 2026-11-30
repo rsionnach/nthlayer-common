@@ -48,6 +48,7 @@ from nthlayer_common.manifest.thresholds import (
 SPEC_V2_DIR = opensrm_spec_dir() / "spec" / "v2"
 SCHEMA_PATH = SPEC_V2_DIR / "schema.json"
 THRESHOLD_EXAMPLES_DIR = SPEC_V2_DIR / "examples" / "judgment-thresholds"
+THRESHOLD_EXAMPLES = sorted(THRESHOLD_EXAMPLES_DIR.glob("*.yaml"))
 INVALID_DIR = SPEC_V2_DIR / "tests" / "invalid"
 
 
@@ -235,11 +236,11 @@ def test_7zpz_negatives_are_rejected_by_the_schema_and_the_parser(fixture: Path)
     parse_opensrm_v2(control, base_dir=fixture.parent)
 
 
-assert sorted(THRESHOLD_EXAMPLES_DIR.glob('*.yaml')), "empty parametrize source: sorted(THRESHOLD_EXAMPLES_DIR.glob('*.yaml'))"
+assert THRESHOLD_EXAMPLES, "empty parametrize source: THRESHOLD_EXAMPLES"
 
 @pytest.mark.parametrize(
     "example",
-    sorted(THRESHOLD_EXAMPLES_DIR.glob("*.yaml")),
+    THRESHOLD_EXAMPLES,
     ids=lambda p: p.name,
 )
 def test_threshold_examples_validate_against_the_schema(example: Path):
@@ -328,7 +329,7 @@ def _parse_example(example: Path, doc: dict[str, Any], tmp_path: Path):
 
 @pytest.mark.parametrize(
     "example",
-    sorted(THRESHOLD_EXAMPLES_DIR.glob("*.yaml")),
+    THRESHOLD_EXAMPLES,
     ids=lambda p: p.name,
 )
 def test_threshold_examples_parse_to_the_declared_bounds(example: Path, tmp_path: Path):
