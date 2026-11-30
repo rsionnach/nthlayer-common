@@ -4,10 +4,10 @@ AUTHORING.md §7.2 (ownership → owner + annotations), §7.4 (contract →
 contracts), §7.5 (dependencies), §7.6 (homeless blocks).
 """
 import json
-from pathlib import Path
 
 import jsonschema
 import pytest
+from conftest import opensrm_spec_dir
 
 from nthlayer_common.manifest.opensrm_v1 import (
     _SPEC_HANDLERS,
@@ -17,7 +17,7 @@ from nthlayer_common.manifest.opensrm_v1 import (
 )
 from nthlayer_common.manifest.parser.v2 import parse_opensrm_v2
 
-V2_SCHEMA = Path(__file__).resolve().parents[2] / "opensrm" / "spec" / "v2" / "schema.json"
+V2_SCHEMA = opensrm_spec_dir() / "spec" / "v2" / "schema.json"
 
 
 def _v1(**spec) -> dict:

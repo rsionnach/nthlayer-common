@@ -1,9 +1,9 @@
 """Segments evaluation (CORE §5.5.1 + §5.5.6) and every spec example."""
 
-from pathlib import Path
 
 import pytest
 import yaml
+from conftest import opensrm_spec_dir
 
 from nthlayer_common.manifest import threshold_from_v2_entry
 from nthlayer_common.manifest.evaluation import Missing, Samples, evaluate_threshold
@@ -67,12 +67,12 @@ def test_segments_without_exactly_its_one_bound_raises_value_error(bounds):
         evaluate_threshold(t, Samples(overall=0.1, segments={"eu": 0.1}))
 
 
-_SPEC_V2 = Path(__file__).resolve().parents[2] / "opensrm" / "spec" / "v2"
+_SPEC_V2 = opensrm_spec_dir() / "spec" / "v2"
 # Every shipped example that declares judgment thresholds (spec §9: every one).
 _EXAMPLES = sorted(
     p for p in (_SPEC_V2 / "examples").rglob("*.yaml")
     if "judgment_threshold" in (yaml.safe_load(p.read_text()) or {}).get("spec", {})
-) if _SPEC_V2.is_dir() else []
+)
 
 
 def test_the_threshold_examples_are_present():
@@ -87,6 +87,7 @@ def test_the_threshold_examples_are_present():
     assert len(_EXAMPLES) >= 8, names
 
 
+assert _EXAMPLES, "empty parametrize source: _EXAMPLES"
 @pytest.mark.parametrize("source", _EXAMPLES, ids=lambda p: p.name)
 def test_every_spec_example_threshold_evaluates(source):
     """Every threshold the spec ships is evaluable: all-within when each

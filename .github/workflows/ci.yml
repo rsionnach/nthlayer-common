@@ -28,10 +28,9 @@ jobs:
           repository: rsionnach/opensrm
           path: opensrm-spec
 
-      # tests/conftest.py finds the spec at ../opensrm (the opensrm_spec_dir
-      # ini option in pyproject.toml), and other test files still resolve
-      # <ecosystem>/opensrm from their own location (parents[2]), so the
-      # checkout has to land beside this repo rather than inside it.
+      # Every test that reads the spec finds it through tests/conftest.py,
+      # at ../opensrm (the opensrm_spec_dir ini option in pyproject.toml), so
+      # the checkout has to land beside this repo rather than inside it.
       - name: Place opensrm beside this repo
         run: mv opensrm-spec ../opensrm
 

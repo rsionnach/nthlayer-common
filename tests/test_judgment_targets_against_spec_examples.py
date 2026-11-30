@@ -28,22 +28,15 @@ scaffolding; every number asserted below comes from the spec file.
 """
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
+from conftest import opensrm_spec_dir
 
 from nthlayer_common.manifest.parser.v2 import parse_opensrm_v2
 
-# File path: <ecosystem>/nthlayer-common/tests/this_file.py
-# parents: [0]=tests/ [1]=nthlayer-common/ [2]=<ecosystem>/
-# The opensrm spec repo is a sibling checkout, exactly as
-# test_manifest_v2_archetypes.py resolves it.
-ECOSYSTEM_ROOT = Path(__file__).resolve().parents[2]
-JUDGMENT_EXAMPLES_DIR = (
-    ECOSYSTEM_ROOT / "opensrm" / "spec" / "v2" / "examples" / "judgment-slos"
-)
+JUDGMENT_EXAMPLES_DIR = opensrm_spec_dir() / "spec" / "v2" / "examples" / "judgment-slos"
 
 # The expected 0-100 SLI floor for each example, derived from the DECLARED value
 # in the spec file by applying decision section 2 BY HAND:
@@ -103,6 +96,7 @@ def test_the_spec_examples_are_actually_present():
     )
 
 
+assert sorted(EXPECTED_FLOORS), "empty parametrize source: sorted(EXPECTED_FLOORS)"
 @pytest.mark.parametrize("filename", sorted(EXPECTED_FLOORS))
 def test_spec_example_target_converts_to_the_expected_sli_floor(filename):
     """The complement rule against a value the spec chose, not this code."""

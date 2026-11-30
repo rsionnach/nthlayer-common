@@ -14,6 +14,7 @@ from typing import Any
 import jsonschema
 import pytest
 import yaml
+from conftest import opensrm_spec_dir
 
 from nthlayer_common.manifest.models import OutcomeSignal, ThresholdMeasurement
 from nthlayer_common.manifest.parser.v2 import (
@@ -23,7 +24,7 @@ from nthlayer_common.manifest.parser.v2 import (
 )
 
 # parents: [0]=tests/ [1]=nthlayer-common/ [2]=<ecosystem>/
-SCHEMA_PATH = Path(__file__).resolve().parents[2] / "opensrm" / "spec" / "v2" / "schema.json"
+SCHEMA_PATH = opensrm_spec_dir() / "spec" / "v2" / "schema.json"
 
 
 def _forbidden_threshold_keys() -> list[str]:
@@ -320,6 +321,7 @@ def test_forbidden_keys_were_derived():
     assert FORBIDDEN_KEYS, "no forbidden keys derived from schema.json"
 
 
+assert FORBIDDEN_KEYS, "empty parametrize source: FORBIDDEN_KEYS"
 @pytest.mark.parametrize("key", FORBIDDEN_KEYS)
 def test_forbidden_keys_surface_as_the_parser_error(key):
     # schema.json JudgmentThresholdSpec sets each of these to {"not": {}}.

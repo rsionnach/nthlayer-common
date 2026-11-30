@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 import yaml
+from conftest import opensrm_spec_dir
 
 from nthlayer_common.manifest import (
     JudgmentThreshold,
@@ -19,7 +20,7 @@ from nthlayer_common.manifest import (
 )
 from nthlayer_common.manifest.parser.v2 import parse_opensrm_v2
 
-_SPEC_V2 = Path(__file__).resolve().parents[2] / "opensrm" / "spec" / "v2"
+_SPEC_V2 = opensrm_spec_dir() / "spec" / "v2"
 _SOURCES = [
     _SPEC_V2 / "examples" / "judgment-thresholds" / "all-five-types.yaml",
     _SPEC_V2 / "examples" / "judgment-thresholds" / "segments-two-dimensions.yaml",
@@ -95,6 +96,7 @@ def test_the_threshold_negatives_are_present():
     assert len(_threshold_negatives()) == _THRESHOLD_NEGATIVE_COUNT
 
 
+assert _threshold_negatives(), "empty parametrize source: _threshold_negatives()"
 @pytest.mark.parametrize("path", _threshold_negatives(), ids=lambda p: p.name)
 def test_rejects_every_spec_threshold_negative(path):
     entry = yaml.safe_load(path.read_text(encoding="utf-8"))["spec"]["judgment_threshold"][0]

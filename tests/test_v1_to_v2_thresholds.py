@@ -7,16 +7,16 @@ importorskip: a skip would let this go silently untested.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import jsonschema
 import pytest
+from conftest import opensrm_spec_dir
 
 from nthlayer_common.manifest.parser.v1 import parse_srm_v1
 from nthlayer_common.manifest.parser.v2 import parse_opensrm_v2
 from nthlayer_common.manifest.v1_compat import convert_v1_to_v2
 
-SCHEMA_PATH = Path(__file__).resolve().parents[2] / "opensrm" / "spec" / "v2" / "schema.json"
+SCHEMA_PATH = opensrm_spec_dir() / "spec" / "v2" / "schema.json"
 
 # The generate example's two threshold entries, verbatim (see test_srm_v1_thresholds.py).
 # No judgment SLO here, deliberately: convert_v1_to_v2 emits judgment_slo items

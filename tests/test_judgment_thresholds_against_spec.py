@@ -21,6 +21,7 @@ from typing import Any
 import jsonschema
 import pytest
 import yaml
+from conftest import opensrm_spec_dir
 
 from nthlayer_common.manifest import (
     V2_JUDGMENT_SLO_TYPES,
@@ -45,7 +46,7 @@ from nthlayer_common.manifest.thresholds import (
 )
 
 # parents: [0]=tests/ [1]=nthlayer-common/ [2]=<ecosystem>/
-SPEC_V2_DIR = Path(__file__).resolve().parents[2] / "opensrm" / "spec" / "v2"
+SPEC_V2_DIR = opensrm_spec_dir() / "spec" / "v2"
 SCHEMA_PATH = SPEC_V2_DIR / "schema.json"
 THRESHOLD_EXAMPLES_DIR = SPEC_V2_DIR / "examples" / "judgment-thresholds"
 INVALID_DIR = SPEC_V2_DIR / "tests" / "invalid"
@@ -208,6 +209,7 @@ def test_the_7zpz_negatives_are_present():
     assert len(_NEGATIVES) >= 26, f"expected n67-n92 in {INVALID_DIR}, found {len(_NEGATIVES)}"
 
 
+assert _NEGATIVES, "empty parametrize source: _NEGATIVES"
 @pytest.mark.parametrize("fixture", _NEGATIVES, ids=lambda p: p.name)
 def test_7zpz_negatives_are_rejected_by_the_schema_and_the_parser(fixture: Path):
     """Both halves of the seam reject the same bytes, and the parser rejects
@@ -229,6 +231,7 @@ def test_7zpz_negatives_are_rejected_by_the_schema_and_the_parser(fixture: Path)
     parse_opensrm_v2(control, base_dir=fixture.parent)
 
 
+assert sorted(THRESHOLD_EXAMPLES_DIR.glob('*.yaml')), "empty parametrize source: sorted(THRESHOLD_EXAMPLES_DIR.glob('*.yaml'))"
 @pytest.mark.parametrize(
     "example",
     sorted(THRESHOLD_EXAMPLES_DIR.glob("*.yaml")),
