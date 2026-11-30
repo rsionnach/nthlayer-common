@@ -14,7 +14,6 @@ from nthlayer_common.manifest import ManifestLoadError, is_manifest_file, load_m
 from nthlayer_common.manifest.opensrm_v1 import convert_opensrm_v1_to_v2
 from nthlayer_common.manifest.parser.v2 import parse_opensrm_v2
 
-# parents: [0]=tests/ [1]=nthlayer-common/ [2]=<ecosystem>/
 OPENSRM = opensrm_spec_dir()
 EXAMPLES = OPENSRM / "examples"
 V2_SCHEMA = OPENSRM / "spec" / "v2" / "schema.json"

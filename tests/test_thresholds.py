@@ -219,7 +219,6 @@ def test_a_huge_integer_bound_is_a_range_error_not_an_overflow():
         parse_bounds("stability", {"maximum_drift": 10**400})
 
 
-# parents: [0]=tests/ [1]=nthlayer-common/ [2]=<ecosystem>/
 _SPEC_V2 = opensrm_spec_dir() / "spec" / "v2"
 _THRESHOLD_EXAMPLES = _SPEC_V2 / "examples" / "judgment-thresholds"
 _AI_GATE = _SPEC_V2 / "examples" / "services" / "ai-gate.yaml"

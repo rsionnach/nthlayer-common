@@ -45,7 +45,6 @@ from nthlayer_common.manifest.thresholds import (
     check_type_fields,
 )
 
-# parents: [0]=tests/ [1]=nthlayer-common/ [2]=<ecosystem>/
 SPEC_V2_DIR = opensrm_spec_dir() / "spec" / "v2"
 SCHEMA_PATH = SPEC_V2_DIR / "schema.json"
 THRESHOLD_EXAMPLES_DIR = SPEC_V2_DIR / "examples" / "judgment-thresholds"

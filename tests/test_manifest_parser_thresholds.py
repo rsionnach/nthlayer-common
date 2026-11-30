@@ -23,7 +23,6 @@ from nthlayer_common.manifest.parser.v2 import (
     parse_opensrm_v2_file,
 )
 
-# parents: [0]=tests/ [1]=nthlayer-common/ [2]=<ecosystem>/
 SCHEMA_PATH = opensrm_spec_dir() / "spec" / "v2" / "schema.json"
 
 
