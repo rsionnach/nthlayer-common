@@ -96,7 +96,12 @@ def test_the_threshold_negatives_are_present():
     assert len(_threshold_negatives()) == _THRESHOLD_NEGATIVE_COUNT
 
 
+# Guards: each collection-time parametrize source is asserted non-empty at
+# import, so an empty list fails here, named, rather than relying only on
+# pyproject's fail_at_collect. Round 0's unguarded_parametrize check
+# (nthlayer/scripts/r5_provenance_checks.py) requires them.
 assert _threshold_negatives(), "empty parametrize source: _threshold_negatives()"
+
 @pytest.mark.parametrize("path", _threshold_negatives(), ids=lambda p: p.name)
 def test_rejects_every_spec_threshold_negative(path):
     entry = yaml.safe_load(path.read_text(encoding="utf-8"))["spec"]["judgment_threshold"][0]

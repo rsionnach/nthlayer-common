@@ -170,7 +170,12 @@ def test_check_type_fields_accepts_the_schema_shapes(threshold_type, entry):
     check_type_fields(threshold_type, entry)
 
 
+# Guards: each collection-time parametrize source is asserted non-empty at
+# import, so an empty list fails here, named, rather than relying only on
+# pyproject's fail_at_collect. Round 0's unguarded_parametrize check
+# (nthlayer/scripts/r5_provenance_checks.py) requires them.
 assert FORBIDDEN_THRESHOLD_KEYS, "empty parametrize source: FORBIDDEN_THRESHOLD_KEYS"
+
 @pytest.mark.parametrize("key", FORBIDDEN_THRESHOLD_KEYS)
 @pytest.mark.parametrize(
     ("threshold_type", "entry"),
@@ -251,6 +256,7 @@ def _bare_ai_gate(entries: list[Any]) -> dict[str, Any]:
 
 
 assert _threshold_sources(), "empty parametrize source: _threshold_sources()"
+
 @pytest.mark.parametrize("source", _threshold_sources(), ids=lambda p: p.name)
 def test_threshold_to_v2_entry_round_trips_the_spec_examples(source):
     """threshold_to_v2_entry inverts the v2 parser: emitting a parsed threshold
@@ -418,6 +424,7 @@ def test_threshold_entries_are_closed(threshold_type, entry, key):
 
 
 assert list(THRESHOLD_BOUNDS), "empty parametrize source: list(THRESHOLD_BOUNDS)"
+
 @pytest.mark.parametrize("threshold_type", list(THRESHOLD_BOUNDS))
 def test_type_and_bounds_are_always_allowed(threshold_type):
     """Closure admits the two keys every entry has; check_type_fields leaves

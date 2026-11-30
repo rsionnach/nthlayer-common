@@ -96,7 +96,12 @@ def test_the_spec_examples_are_actually_present():
     )
 
 
+# Guards: each collection-time parametrize source is asserted non-empty at
+# import, so an empty list fails here, named, rather than relying only on
+# pyproject's fail_at_collect. Round 0's unguarded_parametrize check
+# (nthlayer/scripts/r5_provenance_checks.py) requires them.
 assert sorted(EXPECTED_FLOORS), "empty parametrize source: sorted(EXPECTED_FLOORS)"
+
 @pytest.mark.parametrize("filename", sorted(EXPECTED_FLOORS))
 def test_spec_example_target_converts_to_the_expected_sli_floor(filename):
     """The complement rule against a value the spec chose, not this code."""

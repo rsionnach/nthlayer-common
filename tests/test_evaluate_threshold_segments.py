@@ -1,6 +1,5 @@
 """Segments evaluation (CORE §5.5.1 + §5.5.6) and every spec example."""
 
-
 import pytest
 import yaml
 from conftest import opensrm_spec_dir
@@ -87,7 +86,12 @@ def test_the_threshold_examples_are_present():
     assert len(_EXAMPLES) >= 8, names
 
 
+# Guards: each collection-time parametrize source is asserted non-empty at
+# import, so an empty list fails here, named, rather than relying only on
+# pyproject's fail_at_collect. Round 0's unguarded_parametrize check
+# (nthlayer/scripts/r5_provenance_checks.py) requires them.
 assert _EXAMPLES, "empty parametrize source: _EXAMPLES"
+
 @pytest.mark.parametrize("source", _EXAMPLES, ids=lambda p: p.name)
 def test_every_spec_example_threshold_evaluates(source):
     """Every threshold the spec ships is evaluable: all-within when each

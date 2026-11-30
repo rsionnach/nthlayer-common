@@ -208,7 +208,12 @@ def test_the_7zpz_negatives_are_present():
     assert len(_NEGATIVES) >= 26, f"expected n67-n92 in {INVALID_DIR}, found {len(_NEGATIVES)}"
 
 
+# Guards: each collection-time parametrize source is asserted non-empty at
+# import, so an empty list fails here, named, rather than relying only on
+# pyproject's fail_at_collect. Round 0's unguarded_parametrize check
+# (nthlayer/scripts/r5_provenance_checks.py) requires them.
 assert _NEGATIVES, "empty parametrize source: _NEGATIVES"
+
 @pytest.mark.parametrize("fixture", _NEGATIVES, ids=lambda p: p.name)
 def test_7zpz_negatives_are_rejected_by_the_schema_and_the_parser(fixture: Path):
     """Both halves of the seam reject the same bytes, and the parser rejects
@@ -231,6 +236,7 @@ def test_7zpz_negatives_are_rejected_by_the_schema_and_the_parser(fixture: Path)
 
 
 assert sorted(THRESHOLD_EXAMPLES_DIR.glob('*.yaml')), "empty parametrize source: sorted(THRESHOLD_EXAMPLES_DIR.glob('*.yaml'))"
+
 @pytest.mark.parametrize(
     "example",
     sorted(THRESHOLD_EXAMPLES_DIR.glob("*.yaml")),

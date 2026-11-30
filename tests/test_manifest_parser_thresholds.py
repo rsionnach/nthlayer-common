@@ -320,7 +320,12 @@ def test_forbidden_keys_were_derived():
     assert FORBIDDEN_KEYS, "no forbidden keys derived from schema.json"
 
 
+# Guards: each collection-time parametrize source is asserted non-empty at
+# import, so an empty list fails here, named, rather than relying only on
+# pyproject's fail_at_collect. Round 0's unguarded_parametrize check
+# (nthlayer/scripts/r5_provenance_checks.py) requires them.
 assert FORBIDDEN_KEYS, "empty parametrize source: FORBIDDEN_KEYS"
+
 @pytest.mark.parametrize("key", FORBIDDEN_KEYS)
 def test_forbidden_keys_surface_as_the_parser_error(key):
     # schema.json JudgmentThresholdSpec sets each of these to {"not": {}}.
