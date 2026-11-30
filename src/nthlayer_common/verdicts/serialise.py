@@ -51,7 +51,12 @@ def to_dict(verdict: Verdict) -> dict:
     construction, to a value construction refuses: the verdict is refused
     here rather than stored where ``from_dict`` may refuse it.
     """
-    verdict._check_decision_fields()
+    try:
+        verdict._check_decision_fields()
+    except ValueError as refusal:
+        # Name the verdict: at write time the caller may be a store or a
+        # batch loop that no longer has it in hand.
+        raise ValueError(f"verdict {verdict.id!r}: {refusal}") from refusal
     d = asdict(verdict)
     if "timestamp" in d:
         d["created_at"] = d.pop("timestamp")

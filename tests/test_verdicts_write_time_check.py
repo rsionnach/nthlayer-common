@@ -141,6 +141,18 @@ def test_the_store_refuses_the_write_and_keeps_nothing(case_id, mutate, tmp_path
         store.close()
 
 
+def test_the_write_refusal_names_the_verdict():
+    """At write time the caller may be a store or a batch loop, so the
+    refusal carries the verdict id and keeps the construction error."""
+    verdict = _verdict()
+    verdict.relations.append(None)
+    with pytest.raises(ValueError) as refusal:
+        to_dict(verdict)
+    assert verdict.id in str(refusal.value)
+    assert "relations[1]" in str(refusal.value)
+    assert isinstance(refusal.value.__cause__, ValueError)
+
+
 def test_a_valid_value_set_after_construction_is_written_and_read_back(tmp_path):
     """Control: the check refuses bad values, not mutation."""
     verdict = _verdict()
