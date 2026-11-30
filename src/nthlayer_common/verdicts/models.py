@@ -280,6 +280,9 @@ class Verdict:
         so a value set after construction (a dict appended to ``relations``,
         say) is refused when the verdict is written, rather than stored where
         ``from_dict`` may refuse it on every later read (opensrm-he37).
+
+        Private to the verdicts package, not to this class:
+        ``serialise.to_dict`` calls it, so renaming it breaks the write check.
         """
         if self.decision_id is not None and (
             not isinstance(self.decision_id, str) or not self.decision_id

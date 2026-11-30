@@ -6,10 +6,10 @@ stored, and then make from_dict (and so SQLiteVerdictStore.get / query)
 raise on that row for every later reader. Rob's ruling (2026-11-30): to_dict
 runs the construction check again, so the writer is refused instead.
 
-Each case below is a mutation paired with the wire value it would have
-written. That wire value is checked against from_dict separately, so every
-case here is a row the reader really refuses, not one assumed to be bad.
-The second list is refused only because construction refuses it: from_dict
+Each READER_REFUSES case is a mutation paired with the wire value it would
+have written. That wire value is checked against from_dict separately, so
+every case there is a row the reader really refuses, not one assumed to be
+bad. CONSTRUCTION_REFUSES is refused only because construction refuses it: from_dict
 would read it (null reads as unset; a tuple writes as a JSON list; a
 well-formed dict is the wire form itself), but the rule is one check at
 construction and at write, not two different ones.
