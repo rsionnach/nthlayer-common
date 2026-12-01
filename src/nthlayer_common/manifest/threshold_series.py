@@ -1,7 +1,8 @@
 """The judgment-threshold metric contract (opensrm-g32d).
 
 Which Prometheus series measures each threshold bound. This table is the
-source of truth: nthlayer-workers builds its queries from it and the front
+source of truth: nthlayer-workers builds its queries from it, nthlayer-generate
+its threshold recording rules, and the front
 door's docs/metrics-contract.md documents it. Pinned against THRESHOLD_BOUNDS
 in tests/test_threshold_series.py.
 

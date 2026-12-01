@@ -1,6 +1,6 @@
 # Upgrading to nthlayer-common 5.15
 
-5.15 is a minor release: no API changes shape. But the metric names in
+5.15 is a minor release with no Python API changes. But the metric names in
 `THRESHOLD_SERIES` change, so a consumer that bumps its floor queries
 different Prometheus series, and **operators must export the new names**
 (opensrm-wo62.3.1).

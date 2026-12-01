@@ -92,18 +92,32 @@ def test_series_match_the_front_door_metrics_contract():
         assert not THRESHOLD_SERIES[t]
 
 
-# OPENSRM-TELEMETRY-ADDENDUM-v2 §4.5's table, read from the spec checkout:
-# quantity (first column) -> name (last column). Rows are matched by quantity,
-# so a renamed row in the spec turns this red rather than passing vacuously.
 _ADDENDUM = opensrm_spec_dir() / "OPENSRM-TELEMETRY-ADDENDUM-v2.md"
-_SECTION = _ADDENDUM.read_text(encoding="utf-8").split("### 4.5 Metric names", 1)[1].split("\n### ", 1)[0]
-_ADDENDUM_NAMES = {
-    cells[0]: cells[-1].strip("`")
-    for line in _SECTION.splitlines()
-    if line.startswith("| ") and not line.startswith("| Quantity")
-    for cells in [[c.strip() for c in line.strip("|").split("|")]]
-}
-assert _ADDENDUM_NAMES
+
+
+def _addendum_names() -> dict[str, str]:
+    """OPENSRM-TELEMETRY-ADDENDUM-v2 §4.5's name table, read from the spec
+    checkout: quantity (first column) -> name (last column, backticks off).
+
+    Rows are matched by quantity, so a renamed row in the spec turns the test
+    red rather than passing vacuously.
+    """
+    text = _ADDENDUM.read_text(encoding="utf-8")
+    after_heading = text.split("### 4.5 Metric names", 1)[1]
+    section = after_heading.split("\n### ", 1)[0]
+    names = {}
+    for line in section.splitlines():
+        # Table rows start "| "; the separator row starts "|---" and so is
+        # skipped here, and the header row is skipped by its first cell.
+        if not line.startswith("| ") or line.startswith("| Quantity"):
+            continue
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        names[cells[0]] = cells[-1].strip("`")
+    return names
+
+
+_ADDENDUM_NAMES = _addendum_names()
+assert _ADDENDUM_NAMES, f"no §4.5 name table found in {_ADDENDUM}"
 
 # Which §4.5 quantity each THRESHOLD_SERIES bound measures.
 _QUANTITY = {
@@ -121,8 +135,9 @@ def test_names_are_the_addendum_names():
         assert actual[key] == _ADDENDUM_NAMES[quantity], key
 
 
-def test_no_series_uses_the_gen_ai_prefix():
-    # Addendum §4.5 N1: a series OpenSRM defines MUST NOT use gen_ai_.
+def test_every_series_uses_the_nthlayer_prefix():
+    # Addendum §4.5 N1, both halves: a series OpenSRM defines MUST use the
+    # nthlayer_ prefix, and so does not use gen_ai_.
     for series in THRESHOLD_SERIES.values():
         for s in series.values():
             assert s.metric.startswith("nthlayer_"), s.metric
