@@ -307,12 +307,14 @@ class ManifestFileKind(StrEnum):
     NOT_MANIFEST: something else sharing the directory; skip it.
     UNREADABLE:   could not tell. The file could not be read, or it does not
                   parse while its raw text names a manifest format. A scan
-                  reports these as one "could not tell: N files" line rather
-                  than skipping them without a word.
+                  should report these as one "could not tell: N files" line
+                  rather than skip them without a word (generate's scans:
+                  opensrm-3435).
     """
 
     MANIFEST = "manifest"
     NOT_MANIFEST = "not_manifest"
+    # Also a file that was read but does not parse and carries a marker.
     UNREADABLE = "unreadable"
 
 
@@ -361,9 +363,9 @@ def classify_manifest_file(file_path: str | Path) -> ManifestFileKind:
         data = yaml.safe_load(raw.decode("utf-8"))
     except Exception:
         # Deliberately broad, and around the decode and parse only (Rob's
-        # ruling, opensrm-chd5 gate). PyYAML raises more than YAMLError for
-        # bad content: ValueError (an invalid date, ``!!int x``, and
-        # UnicodeDecodeError for non-UTF-8 bytes), KeyError (``!!bool x``),
+        # ruling, opensrm-chd5 gate). The decode raises UnicodeDecodeError for
+        # non-UTF-8 bytes, and PyYAML raises more than YAMLError for bad
+        # content: ValueError (an invalid date, ``!!int x``), KeyError (``!!bool x``),
         # AttributeError (``!!timestamp x``), IndexError (``!!int ''``),
         # RecursionError (deep nesting). Listing them did not converge, and
         # each one missed crashed a whole directory scan. The format
