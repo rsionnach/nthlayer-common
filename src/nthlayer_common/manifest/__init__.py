@@ -97,7 +97,9 @@ from nthlayer_common.manifest.opensrm_v1 import (
 from nthlayer_common.manifest.parser._shared import extract_declared_dependencies
 from nthlayer_common.manifest.parser.loader import (
     LegacyFormatWarning,
+    ManifestFileKind,
     ManifestLoadError,
+    classify_manifest_file,
     is_manifest_file,
     load_manifest,
 )
@@ -124,6 +126,8 @@ __all__ = [
     # Loader
     "load_manifest",
     "is_manifest_file",
+    "classify_manifest_file",
+    "ManifestFileKind",
     "extract_declared_dependencies",
     "ManifestLoadError",
     "LegacyFormatWarning",

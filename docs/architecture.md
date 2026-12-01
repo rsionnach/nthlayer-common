@@ -317,7 +317,18 @@ a fourth directory walk** — three existed before this was shared
   Legacy emits `LegacyFormatWarning`. All parse failures wrapped in
   `ManifestLoadError`.
 - `is_manifest_file(path) -> bool` — content-based (apiVersion, kind,
-  or service+name+team+tier+type).
+  or service+name+team+tier+type). True only for
+  `ManifestFileKind.MANIFEST`.
+- `classify_manifest_file(path) -> ManifestFileKind` — `MANIFEST`,
+  `NOT_MANIFEST` or `UNREADABLE` (opensrm-chd5). `UNREADABLE`: the file
+  could not be read, or it is not UTF-8 or does not parse while its raw
+  text contains `opensrm` or `srm/`. Without a marker, a file that does
+  not parse is `NOT_MANIFEST`. A directory scan should report its
+  `UNREADABLE` files as one "could not tell: N files" line (generate's
+  scans move to it in opensrm-3435). Only the read and the parse are
+  guarded (anything the decode or `yaml.safe_load` raises): an error in
+  the format predicates now propagates from `is_manifest_file` too, where
+  it used to read as False.
 - `ReliabilityManifest` dataclass; required: `name`, `team`, `tier`,
   `type`. Optional: `slos`, `dependencies`, `ownership`,
   `observability`, `deployment`, `contracts`, `instrumentation`,
