@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import shlex
 import warnings
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal
 
@@ -299,43 +300,97 @@ def _find_template_dir(manifest_path: Path) -> Path | None:
     return None
 
 
-def is_manifest_file(file_path: str | Path) -> bool:
-    """Check if a file appears to be a reliability manifest."""
+class ManifestFileKind(StrEnum):
+    """What classify_manifest_file() could tell about a file (opensrm-chd5).
+
+    MANIFEST:     a manifest by name or by content; load it.
+    NOT_MANIFEST: something else sharing the directory; skip it.
+    UNREADABLE:   could not tell. The file could not be read, or it does not
+                  parse while its raw text names a manifest format. A scan
+                  reports these as one "could not tell: N files" line rather
+                  than skipping them without a word.
+    """
+
+    MANIFEST = "manifest"
+    NOT_MANIFEST = "not_manifest"
+    UNREADABLE = "unreadable"
+
+
+# Raw-text evidence that a file which does not parse was meant to be a
+# manifest: "opensrm" covers opensrm.nthlayer.io/v2 and opensrm/v1, "srm/"
+# covers srm/v1. Without one, a file that does not parse is another tool's
+# YAML (a Helm template, say) and is NOT_MANIFEST (Rob's ruling, opensrm-chd5).
+_MANIFEST_TEXT_MARKERS = (b"opensrm", b"srm/")
+
+
+def classify_manifest_file(file_path: str | Path) -> ManifestFileKind:
+    """Whether *file_path* is a manifest, is not one, or could not be told.
+
+    By name first: ``*.reliability.yaml`` and ``service.yaml`` are manifests
+    without being read, so load_manifest reports whatever is wrong with them.
+    Any other ``.yaml``/``.yml`` is read and decoded as UTF-8, then parsed:
+
+    - It cannot be read (OSError: permission, a dangling link, a directory):
+      UNREADABLE, since there is nothing to inspect.
+    - It is not UTF-8, or does not parse (yaml.YAMLError, or the ValueError
+      PyYAML raises for an invalid date or a bad ``!!int``): UNREADABLE if
+      its raw bytes contain a marker in ``_MANIFEST_TEXT_MARKERS``, else
+      NOT_MANIFEST.
+    - It parses: MANIFEST or NOT_MANIFEST by content, as is_manifest_file()
+      always decided.
+
+    Only the read and the parse are guarded. An exception from the format
+    predicates is a bug and propagates; it used to read as "not a manifest"
+    (opensrm-chd5).
+    """
     path = Path(file_path)
 
     if path.suffix not in (".yaml", ".yml"):
-        return False
+        return ManifestFileKind.NOT_MANIFEST
 
     name = path.stem.lower()
-    if name.endswith(".reliability"):
-        return True
-    if name == "service":
-        return True
+    if name.endswith(".reliability") or name == "service":
+        return ManifestFileKind.MANIFEST
 
     try:
-        with open(path) as f:
-            data = yaml.safe_load(f)
+        raw = path.read_bytes()
+    except OSError:
+        return ManifestFileKind.UNREADABLE
 
-        if not isinstance(data, dict):
-            return False
+    try:
+        data = yaml.safe_load(raw.decode("utf-8"))
+    except (yaml.YAMLError, ValueError):  # ValueError includes UnicodeDecodeError
+        if any(marker in raw for marker in _MANIFEST_TEXT_MARKERS):
+            return ManifestFileKind.UNREADABLE
+        return ManifestFileKind.NOT_MANIFEST
 
-        if is_opensrm_v2_format(data):
-            return True
-        if is_srm_v1_format(data):
-            return True
-        # Counts as a manifest so a scan reaches load_manifest and its
-        # migrate-manifest rejection instead of skipping the file silently.
-        if is_opensrm_v1_format(data):
-            return True
+    return ManifestFileKind.MANIFEST if _is_manifest_data(data) else ManifestFileKind.NOT_MANIFEST
 
-        if "service" in data and isinstance(data["service"], dict):
-            service = data["service"]
-            return all(k in service for k in ("name", "team", "tier", "type"))
 
-    except Exception:
+def _is_manifest_data(data: Any) -> bool:
+    """Whether parsed YAML is a manifest's content."""
+    if not isinstance(data, dict):
         return False
-
+    if is_opensrm_v2_format(data) or is_srm_v1_format(data):
+        return True
+    # Counts as a manifest so a scan reaches load_manifest and its
+    # migrate-manifest rejection instead of skipping the file silently.
+    if is_opensrm_v1_format(data):
+        return True
+    service = data.get("service")
+    if isinstance(service, dict):
+        return all(k in service for k in ("name", "team", "tier", "type"))
     return False
+
+
+def is_manifest_file(file_path: str | Path) -> bool:
+    """Check if a file appears to be a reliability manifest.
+
+    True only for ManifestFileKind.MANIFEST: an UNREADABLE file is False, as
+    before. A scan that should report the files it could not tell about
+    calls classify_manifest_file() instead (opensrm-chd5).
+    """
+    return classify_manifest_file(file_path) is ManifestFileKind.MANIFEST
 
 
 # =============================================================================
