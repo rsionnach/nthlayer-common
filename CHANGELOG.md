@@ -4,6 +4,13 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [5.15.0](https://github.com/rsionnach/nthlayer-common/compare/v5.14.0...v5.15.0) (2026-12-01)
+
+
+### Features
+
+* THRESHOLD_SERIES uses the §4.5 nthlayer_* names (opensrm-wo62.3.1) ([3ab90db](https://github.com/rsionnach/nthlayer-common/commit/3ab90db92458ab17d943fb99225bf94283bccc06))
+
 ## [5.14.0](https://github.com/rsionnach/nthlayer-common/compare/v5.13.3...v5.14.0) (2026-12-01)
 
 
