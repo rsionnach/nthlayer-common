@@ -89,7 +89,8 @@ FOREIGN_BROKEN = {
 
 assert API_VERSIONS
 assert VALUE_ERRORS
-assert FOREIGN_BROKEN
+FOREIGN_BROKEN_NAMES = sorted(FOREIGN_BROKEN)
+assert FOREIGN_BROKEN_NAMES
 
 
 def _write(tmp_path: Path, name: str, content: str | bytes) -> Path:
@@ -148,7 +149,7 @@ def test_non_utf8_manifest_is_unreadable(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", sorted(FOREIGN_BROKEN))
+@pytest.mark.parametrize("name", FOREIGN_BROKEN_NAMES)
 def test_broken_yaml_without_a_marker_is_not_a_manifest(tmp_path, name):
     content = FOREIGN_BROKEN[name]
     _assert_does_not_parse(content)
