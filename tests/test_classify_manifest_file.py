@@ -279,3 +279,14 @@ def test_format_predicate_error_propagates(tmp_path, monkeypatch):
         classify_manifest_file(path)
     with pytest.raises(RuntimeError, match="predicate bug"):
         is_manifest_file(path)
+
+
+# ---------------------------------------------------------------------------
+# Public API (hard rule 3: manifest/__init__.py's __all__ is the contract)
+# ---------------------------------------------------------------------------
+
+
+def test_new_names_are_in_manifest_all():
+    from nthlayer_common import manifest
+
+    assert {"classify_manifest_file", "ManifestFileKind"} <= set(manifest.__all__)
