@@ -7,10 +7,12 @@ built on it skipped the file without a word. Rob's ruling (2026-12-01):
 
 - a three-state answer, so a scan can report the files it could not tell about;
 - only the read (OSError) and the parse are guarded, and the file is decoded
-  as UTF-8. The parse guard is what PyYAML raises for bad content: YAMLError,
-  and, measured, ValueError for an invalid date or ``!!int x`` (it includes
-  UnicodeDecodeError), KeyError for ``!!bool x``, AttributeError for
-  ``!!timestamp x`` and RecursionError for deep nesting;
+  as UTF-8. The parse guard catches anything the decode or parse raises
+  (ruling during the gate), since PyYAML raises more than YAMLError for bad
+  content. Each type measured is pinned below: ValueError for an invalid date
+  or ``!!int x`` (it includes UnicodeDecodeError), KeyError for ``!!bool x``,
+  AttributeError for ``!!timestamp x``, IndexError for ``!!int ''`` and
+  RecursionError for deep nesting;
 - a file that does not parse is UNREADABLE only when its raw text contains
   "opensrm" or "srm/", otherwise NOT_MANIFEST; a file that cannot be read at
   all is UNREADABLE.
@@ -85,6 +87,7 @@ NON_YAML_ERRORS = {
     "ValueError-int": "count: !!int x\n",
     "KeyError-bool": "enabled: !!bool x\n",
     "AttributeError-timestamp": "created: !!timestamp x\n",
+    "IndexError-int": "count: !!int ''\n",
     "RecursionError-depth": "deep: " + "[" * 5000 + "\n",
 }
 
@@ -111,7 +114,7 @@ def _write(tmp_path: Path, name: str, content: str | bytes) -> Path:
 
 
 def _assert_does_not_parse(content: str | bytes) -> None:
-    with pytest.raises((yaml.YAMLError, ValueError, KeyError, AttributeError, RecursionError)):
+    with pytest.raises(Exception):  # noqa: B017 - any parse failure is the point
         text = content.decode("utf-8") if isinstance(content, bytes) else content
         yaml.safe_load(text)
 

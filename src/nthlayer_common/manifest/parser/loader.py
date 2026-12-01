@@ -322,14 +322,6 @@ class ManifestFileKind(StrEnum):
 # YAML (a Helm template, say) and is NOT_MANIFEST (Rob's ruling, opensrm-chd5).
 _MANIFEST_TEXT_MARKERS = (b"opensrm", b"srm/")
 
-# What decoding and parsing a file's content can raise, each measured with
-# PyYAML's safe_load: YAMLError for syntax; ValueError for an invalid date
-# or ``!!int x`` (and UnicodeDecodeError, a subclass, for non-UTF-8 bytes);
-# KeyError for ``!!bool x``; AttributeError for ``!!timestamp x``;
-# RecursionError for nesting deeper than the interpreter's limit. Each one is
-# the file's fault, not a bug here, so each gets the marker check.
-_PARSE_ERRORS = (yaml.YAMLError, ValueError, KeyError, AttributeError, RecursionError)
-
 
 def classify_manifest_file(file_path: str | Path) -> ManifestFileKind:
     """Whether *file_path* is a manifest, is not one, or could not be told.
@@ -340,8 +332,8 @@ def classify_manifest_file(file_path: str | Path) -> ManifestFileKind:
 
     - It cannot be read (OSError: permission, a dangling link, a directory):
       UNREADABLE, since there is nothing to inspect.
-    - It is not UTF-8, or does not parse (``_PARSE_ERRORS``: a YAMLError, or
-      what PyYAML raises instead for a bad date, tag value or nesting depth): UNREADABLE if
+    - It is not UTF-8, or does not parse (anything the decode or
+      ``yaml.safe_load`` raises; PyYAML raises more than YAMLError): UNREADABLE if
       its raw bytes contain a marker in ``_MANIFEST_TEXT_MARKERS``, else
       NOT_MANIFEST.
     - It parses: MANIFEST or NOT_MANIFEST by content, as is_manifest_file()
@@ -367,7 +359,15 @@ def classify_manifest_file(file_path: str | Path) -> ManifestFileKind:
 
     try:
         data = yaml.safe_load(raw.decode("utf-8"))
-    except _PARSE_ERRORS:
+    except Exception:
+        # Deliberately broad, and around the decode and parse only (Rob's
+        # ruling, opensrm-chd5 gate). PyYAML raises more than YAMLError for
+        # bad content: ValueError (an invalid date, ``!!int x``, and
+        # UnicodeDecodeError for non-UTF-8 bytes), KeyError (``!!bool x``),
+        # AttributeError (``!!timestamp x``), IndexError (``!!int ''``),
+        # RecursionError (deep nesting). Listing them did not converge, and
+        # each one missed crashed a whole directory scan. The format
+        # predicates sit outside this try, so a bug in them still propagates.
         if any(marker in raw for marker in _MANIFEST_TEXT_MARKERS):
             return ManifestFileKind.UNREADABLE
         return ManifestFileKind.NOT_MANIFEST
