@@ -4,6 +4,13 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [5.14.0](https://github.com/rsionnach/nthlayer-common/compare/v5.13.3...v5.14.0) (2026-12-01)
+
+
+### Features
+
+* classify_manifest_file tells unreadable apart (opensrm-chd5) ([9f19128](https://github.com/rsionnach/nthlayer-common/commit/9f19128978cdf156300a9027dbac4bb6b5c29ef8))
+
 ## [5.13.3](https://github.com/rsionnach/nthlayer-common/compare/v5.13.2...v5.13.3) (2026-11-30)
 
 
