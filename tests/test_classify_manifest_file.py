@@ -6,10 +6,11 @@ return False``, so a manifest named ``db.yaml`` whose YAML did not parse was
 built on it skipped the file without a word. Rob's ruling (2026-12-01):
 
 - a three-state answer, so a scan can report the files it could not tell about;
-- only (yaml.YAMLError, ValueError, OSError) are caught, around the read and
-  the parse only, and the file is decoded as UTF-8. ValueError because PyYAML
-  raises it, not a YAMLError, for an invalid date or a bad ``!!int``; it
-  includes UnicodeDecodeError;
+- only the read (OSError) and the parse are guarded, and the file is decoded
+  as UTF-8. The parse guard is what PyYAML raises for bad content: YAMLError,
+  and, measured, ValueError for an invalid date or ``!!int x`` (it includes
+  UnicodeDecodeError), KeyError for ``!!bool x``, AttributeError for
+  ``!!timestamp x`` and RecursionError for deep nesting;
 - a file that does not parse is UNREADABLE only when its raw text contains
   "opensrm" or "srm/", otherwise NOT_MANIFEST; a file that cannot be read at
   all is UNREADABLE.
@@ -27,6 +28,7 @@ parsing.
 
 from __future__ import annotations
 
+import builtins
 import json
 from pathlib import Path
 
@@ -77,18 +79,24 @@ API_VERSIONS = [V2_API, V1_API, "srm/v1"]
 
 # Broken in a way PyYAML reports as yaml.YAMLError.
 SYNTAX_ERROR = "metadata: [1, 2\n"
-# Broken in a way PyYAML reports as a plain ValueError.
-VALUE_ERRORS = ["created: 2023-13-45\n", "count: !!int x\n"]
+# Broken in ways PyYAML reports with something other than yaml.YAMLError.
+NON_YAML_ERRORS = {
+    "ValueError-date": "created: 2023-13-45\n",
+    "ValueError-int": "count: !!int x\n",
+    "KeyError-bool": "enabled: !!bool x\n",
+    "AttributeError-timestamp": "created: !!timestamp x\n",
+    "RecursionError-depth": "deep: " + "[" * 5000 + "\n",
+}
 
 # Another tool's YAML that does not parse, carrying no marker.
 FOREIGN_BROKEN = {
     "ohs1": "a: [1, 2\n",
     "helm": "{{- if .Values.x }}\nkey: {{ .Values.y }}\n{{- end }}\n",
-    "value-error": "created: 2023-13-45\n",
 }
 
 assert API_VERSIONS
-assert VALUE_ERRORS
+NON_YAML_ERROR_NAMES = sorted(NON_YAML_ERRORS)
+assert NON_YAML_ERROR_NAMES
 FOREIGN_BROKEN_NAMES = sorted(FOREIGN_BROKEN)
 assert FOREIGN_BROKEN_NAMES
 
@@ -103,9 +111,17 @@ def _write(tmp_path: Path, name: str, content: str | bytes) -> Path:
 
 
 def _assert_does_not_parse(content: str | bytes) -> None:
-    with pytest.raises((yaml.YAMLError, ValueError)):
+    with pytest.raises((yaml.YAMLError, ValueError, KeyError, AttributeError, RecursionError)):
         text = content.decode("utf-8") if isinstance(content, bytes) else content
         yaml.safe_load(text)
+
+
+def _assert_raises_named(name: str, content: str) -> None:
+    """The fixture fails in PyYAML with exactly the type its name says."""
+    expected = getattr(builtins, name.split("-")[0])
+    with pytest.raises(expected) as raised:
+        yaml.safe_load(content)
+    assert not isinstance(raised.value, yaml.YAMLError)
 
 
 # ---------------------------------------------------------------------------
@@ -129,12 +145,21 @@ def test_spec_manifest_with_a_syntax_error_is_unreadable(tmp_path):
     assert classify_manifest_file(path) is ManifestFileKind.UNREADABLE
 
 
-@pytest.mark.parametrize("body", VALUE_ERRORS)
-def test_value_error_under_a_manifest_header_is_unreadable(tmp_path, body):
-    content = MINIMAL_V2 + "\n" + body
-    _assert_does_not_parse(content)
+@pytest.mark.parametrize("name", NON_YAML_ERROR_NAMES)
+def test_non_yaml_error_under_a_manifest_header_is_unreadable(tmp_path, name):
+    content = MINIMAL_V2 + "\n" + NON_YAML_ERRORS[name]
+    _assert_raises_named(name, content)
     path = _write(tmp_path, "db.yaml", content)
     assert classify_manifest_file(path) is ManifestFileKind.UNREADABLE
+
+
+@pytest.mark.parametrize("name", NON_YAML_ERROR_NAMES)
+def test_non_yaml_error_without_a_marker_is_not_a_manifest(tmp_path, name):
+    content = NON_YAML_ERRORS[name]
+    _assert_raises_named(name, content)
+    path = _write(tmp_path, "values.yaml", content)
+    assert classify_manifest_file(path) is ManifestFileKind.NOT_MANIFEST
+    assert is_manifest_file(path) is False
 
 
 def test_non_utf8_manifest_is_unreadable(tmp_path):
