@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 
@@ -19,6 +19,12 @@ logger = logging.getLogger(__name__)
 
 # Transient HTTP status codes that trigger retry
 _TRANSIENT_CODES = frozenset({502, 503, 504, 429})
+
+# GET /verdicts order values, and the response header in which core names the
+# order it applied [opensrm-6imd]. A core that predates the parameter ignores
+# it and sends no header: its newest-first page must not pass for ascending.
+VERDICT_ORDERS = frozenset({"asc", "desc"})
+VERDICT_ORDER_HEADER = "X-Verdict-Order"
 
 
 @dataclass
@@ -82,8 +88,14 @@ class CoreAPIClient:
         path: str,
         json: dict | None = None,
         params: dict | None = None,
+        expect_header: tuple[str, str] | None = None,
     ) -> APIResult:
-        """Make an HTTP request with retry on transient failures."""
+        """Make an HTTP request with retry on transient failures.
+
+        ``expect_header`` is ``(name, value)``: a 2xx answer that does not
+        carry that header with exactly that value is returned not-ok as
+        ``order_not_applied``, its body dropped.
+        """
         backoff = self.initial_backoff
         last_error: Exception | None = None
 
@@ -108,6 +120,20 @@ class CoreAPIClient:
                     body = None
 
                 if 200 <= response.status_code < 300:
+                    if expect_header is not None:
+                        name, wanted = expect_header
+                        applied = response.headers.get(name)
+                        if applied != wanted:
+                            logger.warning(
+                                "core_api_order_not_applied path=%s requested=%s applied=%s",
+                                path, wanted, applied,
+                            )
+                            return APIResult(
+                                ok=False,
+                                status_code=response.status_code,
+                                error="order_not_applied",
+                                detail={"requested": wanted, "applied": applied},
+                            )
                     return APIResult(ok=True, status_code=response.status_code, data=body)
 
                 # Error path: extract meaningful error text
@@ -177,7 +203,17 @@ class CoreAPIClient:
         created_after: str | None = None,
         created_before: str | None = None,
         limit: int = 100,
+        order: Literal["asc", "desc"] | None = None,
     ) -> APIResult:
+        """Query verdicts. Core serves newest first unless ``order`` says otherwise.
+
+        ``order`` is ``"asc"`` or ``"desc"`` [opensrm-6imd]; anything else
+        raises ValueError before a request is sent. When given, core must echo
+        it in ``X-Verdict-Order``; a core that does not (one older than the
+        parameter) yields ``APIResult(ok=False, error="order_not_applied")``.
+        """
+        if order is not None and (not isinstance(order, str) or order not in VERDICT_ORDERS):
+            raise ValueError(f"order must be one of {sorted(VERDICT_ORDERS)}, got {order!r}")
         params = {"limit": str(limit)}
         if service:
             params["service"] = service
@@ -187,7 +223,12 @@ class CoreAPIClient:
             params["created_after"] = created_after
         if created_before:
             params["created_before"] = created_before
-        return await self._request("GET", "/verdicts", params=params)
+        if order is None:
+            return await self._request("GET", "/verdicts", params=params)
+        params["order"] = order
+        return await self._request(
+            "GET", "/verdicts", params=params, expect_header=(VERDICT_ORDER_HEADER, order)
+        )
 
     async def get_ancestors(self, verdict_id: str, max_hops: int | None = None) -> APIResult:
         params = {}

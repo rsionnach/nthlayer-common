@@ -305,3 +305,107 @@ class TestContextManager:
         client = CoreAPIClient(base_url="http://test:8000/")
         assert client.base_url == "http://test:8000"
         await client.close()
+
+
+class TestGetVerdictsOrder:
+    """order= on GET /verdicts, with core's X-Verdict-Order echo (opensrm-6imd).
+
+    Contract from the bead's ruling (Rob, 2026-12-06): the query parameter is
+    ``order`` with values ``asc`` or ``desc``; core answers with header
+    ``X-Verdict-Order`` naming the order it applied. A core that predates the
+    parameter ignores it and sends no header, so its newest-first page must
+    never be returned as if it were ascending.
+    """
+
+    @staticmethod
+    def _client(handler) -> tuple[CoreAPIClient, list[httpx.Request]]:
+        seen: list[httpx.Request] = []
+
+        def recording(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return handler(request)
+
+        client = CoreAPIClient(base_url="http://test", max_retries=0)
+        client._client = httpx.AsyncClient(
+            transport=httpx.MockTransport(recording), base_url="http://test"
+        )
+        return client, seen
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("order", ["asc", "desc"])
+    async def test_order_sent_and_matching_echo_accepted(self, order):
+        page = [{"id": "vrd-1"}, {"id": "vrd-2"}]
+        client, seen = self._client(
+            lambda _r: httpx.Response(200, json=page, headers={"X-Verdict-Order": order})
+        )
+        result = await client.get_verdicts(order=order)
+        assert seen[0].url.params["order"] == order
+        assert result.ok is True
+        assert result.data == page
+        await client.close()
+
+    @pytest.mark.asyncio
+    async def test_no_order_sends_no_param_and_needs_no_echo(self):
+        """Default calls are unchanged and work against a core without the header."""
+        client, seen = self._client(lambda _r: httpx.Response(200, json=[]))
+        result = await client.get_verdicts()
+        assert "order" not in seen[0].url.params
+        assert result.ok is True
+        assert result.data == []
+        await client.close()
+
+    @pytest.mark.asyncio
+    async def test_missing_echo_is_order_not_applied(self):
+        """An older core ignores order and sends newest first with no header."""
+        newest_first = [{"id": "vrd-2"}, {"id": "vrd-1"}]
+        client, _ = self._client(lambda _r: httpx.Response(200, json=newest_first))
+        result = await client.get_verdicts(order="asc")
+        assert result.ok is False
+        assert result.status_code == 200
+        assert result.error == "order_not_applied"
+        assert result.data is None
+        assert result.detail == {"requested": "asc", "applied": None}
+        await client.close()
+
+    @pytest.mark.asyncio
+    async def test_mismatched_echo_is_order_not_applied(self):
+        client, _ = self._client(
+            lambda _r: httpx.Response(200, json=[{"id": "x"}], headers={"X-Verdict-Order": "desc"})
+        )
+        result = await client.get_verdicts(order="asc")
+        assert result.ok is False
+        assert result.error == "order_not_applied"
+        assert result.data is None
+        assert result.detail == {"requested": "asc", "applied": "desc"}
+        await client.close()
+
+    @pytest.mark.asyncio
+    async def test_echo_header_name_is_case_insensitive(self):
+        """HTTP header names are case-insensitive (RFC 9110 §5.1)."""
+        client, _ = self._client(
+            lambda _r: httpx.Response(200, json=[], headers={"x-verdict-order": "asc"})
+        )
+        result = await client.get_verdicts(order="asc")
+        assert result.ok is True
+        await client.close()
+
+    @pytest.mark.asyncio
+    async def test_error_response_passes_through_unchanged(self):
+        """A non-2xx answer keeps core's own error, not order_not_applied."""
+        client, _ = self._client(
+            lambda _r: httpx.Response(400, json={"error": "invalid_param", "detail": {"param": "order"}})
+        )
+        result = await client.get_verdicts(order="asc")
+        assert result.ok is False
+        assert result.status_code == 400
+        assert result.error == "invalid_param"
+        await client.close()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("bad", ["ASC", "ascending", "", "up", True, 1])
+    async def test_bad_order_raises_before_sending(self, bad):
+        client, seen = self._client(lambda _r: httpx.Response(200, json=[]))
+        with pytest.raises(ValueError):
+            await client.get_verdicts(order=bad)
+        assert seen == []
+        await client.close()
