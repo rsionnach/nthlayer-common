@@ -390,19 +390,37 @@ class TestGetVerdictsOrder:
         await client.close()
 
     @pytest.mark.asyncio
-    async def test_error_response_passes_through_unchanged(self):
-        """A non-2xx answer keeps core's own error, not order_not_applied."""
+    async def test_echo_value_is_case_sensitive(self):
+        """The ruling requires core to echo the applied value exactly."""
         client, _ = self._client(
-            lambda _r: httpx.Response(400, json={"error": "invalid_param", "detail": {"param": "order"}})
+            lambda _r: httpx.Response(200, json=[], headers={"X-Verdict-Order": "ASC"})
+        )
+        result = await client.get_verdicts(order="asc")
+        assert result.ok is False
+        assert result.error == "order_not_applied"
+        assert result.detail == {"requested": "asc", "applied": "ASC"}
+        await client.close()
+
+    @pytest.mark.asyncio
+    async def test_error_response_passes_through_unchanged(self):
+        """A non-2xx answer keeps core's own error, not order_not_applied.
+
+        Error token is core's ErrorEnvelope vocabulary (server.py
+        _parse_int_param: "invalid_parameter"); 400 is the ruling's status.
+        """
+        client, _ = self._client(
+            lambda _r: httpx.Response(
+                400, json={"error": "invalid_parameter", "detail": {"param": "order"}}
+            )
         )
         result = await client.get_verdicts(order="asc")
         assert result.ok is False
         assert result.status_code == 400
-        assert result.error == "invalid_param"
+        assert result.error == "invalid_parameter"
         await client.close()
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("bad", ["ASC", "ascending", "", "up", True, 1])
+    @pytest.mark.parametrize("bad", ["ASC", "ascending", "", "up", True, 1, ["asc"], {}])
     async def test_bad_order_raises_before_sending(self, bad):
         client, seen = self._client(lambda _r: httpx.Response(200, json=[]))
         with pytest.raises(ValueError):
