@@ -4,6 +4,19 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [5.16.0](https://github.com/rsionnach/nthlayer-common/compare/v5.15.0...v5.16.0) (2026-12-07)
+
+
+### Features
+
+* get_verdicts(order=) with core's X-Verdict-Order echo (opensrm-6imd) ([299522a](https://github.com/rsionnach/nthlayer-common/commit/299522aacd66a1001dc4ae04fed9709cb9dd730a))
+
+
+### Documentation
+
+* upgrading-5.15 says every consumer resolving 5.15 reads nthlayer_* (opensrm-yy51) ([e36a541](https://github.com/rsionnach/nthlayer-common/commit/e36a5418c9856718e826ca816637a3bb875fbe98))
+* upgrading-5.15 says every consumer resolving 5.15 reads nthlayer_* (opensrm-yy51) ([7c0b0c3](https://github.com/rsionnach/nthlayer-common/commit/7c0b0c3cc6ce111c8fa930b5f714092df0c92f6b))
+
 ## [5.15.0](https://github.com/rsionnach/nthlayer-common/compare/v5.14.0...v5.15.0) (2026-12-01)
 
 
