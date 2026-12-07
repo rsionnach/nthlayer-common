@@ -522,7 +522,9 @@ spec §1).
 ### CoreAPIClient (`nthlayer_common.api_client`)
 
 Async httpx client for nthlayer-core API. Returns
-`APIResult(ok, status_code, data, error, detail)`; never raises.
+`APIResult(ok, status_code, data, error, detail)`; never raises on API
+or transport errors. The one raise is caller input: `get_verdicts(order=)`
+outside `asc`/`desc` is a ValueError, before any request.
 
 - `CoreAPIClient(base_url="http://localhost:8000", max_retries=3,
   initial_backoff=1.0, max_backoff=30.0, timeout=30.0)`.
@@ -532,7 +534,13 @@ Async httpx client for nthlayer-core API. Returns
   client reset. 4xx returned immediately. Retries exhausted →
   `status_code=0, error="connection_failed"`.
 - Endpoints: health; verdicts (submit, get, get_verdicts(*, service,
-  verdict_type, created_after, created_before, limit=100),
+  verdict_type, created_after, created_before, limit=100, order=None)
+  — `order` is `"asc"`/`"desc"` (opensrm-6imd); when given, core must echo
+  it in the `X-Verdict-Order` response header (`VERDICT_ORDER_HEADER`), and
+  a 2xx without that exact echo (a core older than the parameter, which
+  ignores it and serves newest first) is returned
+  `ok=False, error="order_not_applied", detail={"requested", "applied"}`
+  with `data=None`; omitted, no `order` param is sent and no echo is needed,
   get_ancestors(id, max_hops?), get_descendants(id),
   resolve_outcome(id, outcome), `apply_override(verdict_id, payload)`
   — POST /verdicts/{id}/override (opensrm-jmy.18): 200=applied/idempotent,
