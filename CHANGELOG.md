@@ -4,6 +4,18 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [5.17.0](https://github.com/rsionnach/nthlayer-common/compare/v5.16.0...v5.17.0) (2026-12-08)
+
+
+### Features
+
+* export the §4.5 judgment counter names (opensrm-l3rp) ([98fa894](https://github.com/rsionnach/nthlayer-common/commit/98fa89461a544a0fccf5db7f62c198fa5e2bd08c))
+
+
+### Documentation
+
+* judgment series wording, Kind column named (opensrm-l3rp) ([99f1ad4](https://github.com/rsionnach/nthlayer-common/commit/99f1ad4ef3d59a9f5097a0a7533626e926b384e1))
+
 ## [5.16.0](https://github.com/rsionnach/nthlayer-common/compare/v5.15.0...v5.16.0) (2026-12-07)
 
 
