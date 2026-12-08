@@ -122,7 +122,8 @@ def _addendum_names() -> dict[str, str]:
 
 
 def _addendum_kinds() -> dict[str, str]:
-    """Quantity -> kind (the "Kind" column: counter, gauge, histogram)."""
+    """Quantity -> kind: counter, gauge or histogram. The columns are
+    Quantity, Derived from, Kind, Current name(s), Name, so Kind is cells[2]."""
     return {q: cells[2] for q, cells in _addendum_rows().items()}
 
 

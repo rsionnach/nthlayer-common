@@ -1,4 +1,4 @@
-"""The judgment counter series names (opensrm-l3rp).
+"""The judgment series names (opensrm-l3rp).
 
 The raw series judgment SLOs and dashboards are built from, as
 OPENSRM-TELEMETRY-ADDENDUM-v2 §4.5 names them (N1: a series OpenSRM defines
@@ -8,8 +8,9 @@ from here, so the two cannot drift; the calibration and feedback-latency
 names are THRESHOLD_SERIES's (threshold_series.py). Pinned to the addendum's
 table in tests/test_judgment_series.py.
 
-Names only: §4.5 tables no labels for these beyond N3's ``service``, which
-every series carries.
+Names only. Every series carries N3's ``service`` label; N3 also derives
+labels from low-cardinality §4 attributes (``decision_type``,
+``reversal_type``), which are not pinned here.
 """
 
 from __future__ import annotations

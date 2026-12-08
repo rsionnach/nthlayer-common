@@ -1,4 +1,4 @@
-"""The judgment counter series names (opensrm-l3rp), pinned to A1 §4.5."""
+"""The judgment series names (opensrm-l3rp), pinned to A1 §4.5."""
 
 from test_threshold_series import _addendum_kinds, _addendum_names
 
