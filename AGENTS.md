@@ -60,3 +60,12 @@ maintain the release PR. Taxonomy:
 PyPI publish via trusted-publishing; a Docker-based smoke gate runs
 `tests/smoke/test_imports.py` against the freshly-built wheel before
 publish.
+
+**When to merge the release PR.** Merge it only when a ready downstream
+bead needs a change that is in it. Until then leave it open: release-please
+keeps adding commits to it. Each common release moves the version that
+workers, generate, core and bench test against, and their floor guards
+then require a floor bump in all four, so a release nobody needs yet costs
+four PRs. From 1 Nov to 8 Dec 2026 common released 17 times and the
+consumers' floors were raised 44 times, 26 of those in PRs that changed
+nothing else [opensrm-nkve].
