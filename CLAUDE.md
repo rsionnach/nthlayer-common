@@ -58,7 +58,9 @@ These are load-bearing — wrong-side mistakes cause silent breakage.
          re-exported") — `manifest/evaluation.py` (E1-E4 evaluator,
          outcome model, and the `Status`/`MissingReason`/`ResultReason`
          types), `manifest/threshold_series.py` (metric
-         contract) and `manifest/slo_series.py` (classical-SLO
+         contract), `manifest/judgment_series.py` (the §4.5 decisions,
+         reversals and decision-confidence names, opensrm-l3rp) and
+         `manifest/slo_series.py` (classical-SLO
          recording-rule contract, opensrm-h0at) are public, re-exported
          from `manifest/__init__.py`, and sit beside
          `manifest/thresholds.py`.

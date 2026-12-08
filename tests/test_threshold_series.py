@@ -95,25 +95,36 @@ def test_series_match_the_front_door_metrics_contract():
 _ADDENDUM = opensrm_spec_dir() / "OPENSRM-TELEMETRY-ADDENDUM-v2.md"
 
 
-def _addendum_names() -> dict[str, str]:
+def _addendum_rows() -> dict[str, list[str]]:
     """OPENSRM-TELEMETRY-ADDENDUM-v2 §4.5's name table, read from the spec
-    checkout: quantity (first column) -> name (last column, backticks off).
+    checkout: quantity (first column) -> the row's cells.
 
     Rows are matched by quantity, so a renamed row in the spec turns the test
-    red rather than passing vacuously.
+    red rather than passing vacuously. Also read by test_judgment_series.py.
     """
     text = _ADDENDUM.read_text(encoding="utf-8")
     after_heading = text.split("### 4.5 Metric names", 1)[1]
     section = after_heading.split("\n### ", 1)[0]
-    names = {}
+    rows = {}
     for line in section.splitlines():
         # Table rows start "| "; the separator row starts "|---" and so is
         # skipped here, and the header row is skipped by its first cell.
         if not line.startswith("| ") or line.startswith("| Quantity"):
             continue
         cells = [c.strip() for c in line.strip("|").split("|")]
-        names[cells[0]] = cells[-1].strip("`")
-    return names
+        rows[cells[0]] = cells
+    return rows
+
+
+def _addendum_names() -> dict[str, str]:
+    """Quantity -> name (the last column, backticks off)."""
+    return {q: cells[-1].strip("`") for q, cells in _addendum_rows().items()}
+
+
+def _addendum_kinds() -> dict[str, str]:
+    """Quantity -> kind: counter, gauge or histogram. The columns are
+    Quantity, Derived from, Kind, Current name(s), Name, so Kind is cells[2]."""
+    return {q: cells[2] for q, cells in _addendum_rows().items()}
 
 
 _ADDENDUM_NAMES = _addendum_names()

@@ -19,6 +19,11 @@ from nthlayer_common.manifest.evaluation import (
     combine,
     evaluate_threshold,
 )
+from nthlayer_common.manifest.judgment_series import (
+    DECISION_CONFIDENCE_SERIES,
+    DECISIONS_SERIES,
+    REVERSALS_SERIES,
+)
 from nthlayer_common.manifest.models import (
     DEFAULT_TRACE_EMITTER,
     SERVICE_TYPE_ALIASES,
@@ -196,6 +201,9 @@ __all__ = [
     "FEEDBACK_LATENCY_WINDOW",
     "ERROR_BUDGET_REMAINING",
     "SloSeries",
+    "DECISIONS_SERIES",
+    "REVERSALS_SERIES",
+    "DECISION_CONFIDENCE_SERIES",
     "BreachAction",
     "StatisticalRequirements",
     "ProbeConfig",
