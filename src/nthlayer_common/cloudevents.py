@@ -5,7 +5,7 @@ v1.0 envelopes.
 The envelope format is stable across v1.5 and v2 — type taxonomy,
 attribute naming, and structure are frozen from v1.5 onwards.
 
-Canonical import: ``from nthlayer_common.cloudevents import wrap_verdict, wrap_assessment``
+Canonical import: ``from nthlayer_common.cloudevents import wrap_verdict, wrap_assessment, wrap_change``
 
 Spec: NTHLAYER-TELEMETRY-ENVELOPE-v1 §3
 """
@@ -197,8 +197,9 @@ def wrap_change(
     }
 
     if service:
-        # A sender may post the ref form; strip it so the subject is never
-        # double-prefixed and normalize_service_ref recovers the bare name.
+        # A sender may post the ``component:<namespace>/<name>`` ref form;
+        # strip it so the subject is not double-prefixed and
+        # normalize_service_ref recovers the bare name.
         envelope["subject"] = f"component:default/{normalize_service_ref(service)}"
 
     return envelope

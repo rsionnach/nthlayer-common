@@ -9,8 +9,10 @@ These are not OpenSRM §10 change events, which describe changes to manifests.
 Docs say "deploy and config changes" to keep the two apart.
 
 Spec: nthlayer/docs/superpowers/specs/2026-12-09-change-ingestion-design.md
-("Change record"). The client, core and workers all validate through
-``parse_change`` so the three cannot disagree on what a valid change is.
+("Change record"). Core validates every posted change through
+``parse_change``, and senders and workers can use it too, so none of them
+can disagree on what a valid change is. ``CoreAPIClient.submit_change``
+sends what it is given; core is the gate.
 """
 
 from __future__ import annotations
@@ -39,7 +41,7 @@ class ChangeValidationError(ValueError):
 
 @dataclass(frozen=True)
 class ChangeEvent:
-    """A validated deploy, config, flag or infra change.
+    """A validated change; ``change_type`` is one of ``CHANGE_TYPES``.
 
     ``occurred_at`` is when the change took effect, always timezone-aware UTC.
     ``received_at`` is set by core on storage and never taken from a sender.
@@ -86,7 +88,8 @@ def parse_change(record: dict[str, Any]) -> ChangeEvent:
     """Validate a change record and return a ``ChangeEvent``.
 
     Checks run in a fixed order (required fields, then type, timestamp,
-    summary, details) so the field an error names is deterministic. A
+    environment, summary, source, details) so the field an error names is
+    deterministic. A
     ``received_at`` in the input is ignored: only core sets it.
 
     Raises:

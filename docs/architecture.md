@@ -431,8 +431,8 @@ env sets default deployment ID (default `"default"`).
   `io.nthlayer.change.<change_type>.v1` from `changes.CHANGE_TYPES`,
   unknown → `io.nthlayer.change.unknown.v1`. `time` is the change's
   `occurred_at`; requires `id` and `occurred_at` (no "now" fallback).
-  Subject is `component:default/<bare name>`: a ref-form `service` is
-  normalized first, never double-prefixed.
+  Subject is `component:default/<bare name>`: a `component:<namespace>/`
+  ref-form `service` is normalized first, not double-prefixed.
 - `parse_cloudevent(envelope)` — extracts `data`; validates
   specversion/type/source/id and `specversion=="1.0"`; raises on
   missing attrs or wrong specversion. Empty dict if no `data` key.
@@ -451,7 +451,7 @@ Not OpenSRM §10 change events, which are changes to manifests.
 - `CHANGE_TYPES` (`deploy`, `config`, `flag`, `infra`, `other`),
   `SUMMARY_MAX_CHARS = 500`, `DETAILS_MAX_BYTES = 16384` (compact JSON).
 - `parse_change(record)` validates in a fixed order (required fields,
-  type, timestamp, summary, details) and raises `ChangeValidationError`
+  type, timestamp, environment, summary, source, details) and raises `ChangeValidationError`
   (a `ValueError`) whose `field` names the first failure. A naive
   timestamp is invalid; an offset is normalized to UTC. A sender's
   `received_at` is ignored.
