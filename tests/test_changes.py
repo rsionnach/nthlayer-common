@@ -99,7 +99,7 @@ def test_missing_required_field_names_it(field):
 
 
 @pytest.mark.parametrize("field", ["id", "service", "change_type", "occurred_at"])
-@pytest.mark.parametrize("value", [None, "", 7])
+@pytest.mark.parametrize("value", [None, "", " ", "\n\t", 7])
 def test_required_field_must_be_nonempty_string(field, value):
     with pytest.raises(ChangeValidationError) as exc:
         parse_change(_minimal(**{field: value}))

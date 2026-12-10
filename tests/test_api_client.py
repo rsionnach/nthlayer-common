@@ -514,6 +514,21 @@ class TestChangeMethods:
         await client.close()
 
     @pytest.mark.asyncio
+    async def test_get_changes_refuses_empty_services_without_a_request(self):
+        client, seen = self._client(
+            lambda _r: httpx.Response(200, json={"changes": [], "truncated": False, "next_offset": None})
+        )
+        result = await client.get_changes(
+            services=[],
+            occurred_after="2026-12-10T09:30:00+00:00",
+            occurred_before="2026-12-10T10:01:00+00:00",
+        )
+        assert seen == []
+        assert result.ok is False
+        assert result.error == "no_services"
+        await client.close()
+
+    @pytest.mark.asyncio
     async def test_get_changes_never_raises_on_500(self):
         client, _ = self._client(lambda _r: httpx.Response(500, json={"error": "boom"}))
         result = await client.get_changes(

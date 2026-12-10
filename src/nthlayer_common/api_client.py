@@ -308,8 +308,14 @@ class CoreAPIClient:
         ``{"changes": [...], "truncated": bool, "next_offset": int | None}``;
         page with ``offset=next_offset`` while ``truncated`` is true.
 
+        An empty ``services`` list is refused without a request
+        (``error="no_services"``, status 0): with no ``service`` filter the
+        query would return every service's changes.
+
         Does not raise; check result.ok and result.status_code.
         """
+        if not services:
+            return APIResult(ok=False, status_code=0, error="no_services")
         params: list[tuple[str, str]] = [("service", s) for s in services]
         params += [
             ("occurred_after", occurred_after),

@@ -431,6 +431,8 @@ env sets default deployment ID (default `"default"`).
   `io.nthlayer.change.<change_type>.v1` from `changes.CHANGE_TYPES`,
   unknown → `io.nthlayer.change.unknown.v1`. `time` is the change's
   `occurred_at`; requires `id` and `occurred_at` (no "now" fallback).
+  Subject is `component:default/<bare name>`: a ref-form `service` is
+  normalized first, never double-prefixed.
 - `parse_cloudevent(envelope)` — extracts `data`; validates
   specversion/type/source/id and `specversion=="1.0"`; raises on
   missing attrs or wrong specversion. Empty dict if no `data` key.
@@ -586,7 +588,8 @@ outside `asc`/`desc` is a ValueError, before any request.
   re-send, 409 change_conflict, 422 change_invalid;
   `get_changes(*, services, occurred_after, occurred_before,
   environment=None, limit=100, offset=0)` — GET /changes, `service`
-  repeated per entry, data `{changes, truncated, next_offset}`)
+  repeated per entry, data `{changes, truncated, next_offset}`;
+  empty `services` refused unsent as `no_services`)
   [opensrm-l6qh.1]; heartbeats
   (heartbeat(component, instance_id, state?),
   get_heartbeats(threshold=30)); manifests (get_manifests,

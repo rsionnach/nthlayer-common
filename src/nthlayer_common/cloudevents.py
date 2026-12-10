@@ -16,7 +16,7 @@ import os
 from datetime import UTC, datetime
 from typing import Any
 
-from nthlayer_common.changes import CHANGE_TYPES
+from nthlayer_common.changes import CHANGE_TYPES, normalize_service_ref
 from nthlayer_common.verdicts.models import VALID_VERDICT_TYPES
 
 # Deployment identity — configurable via env or passed explicitly
@@ -197,7 +197,9 @@ def wrap_change(
     }
 
     if service:
-        envelope["subject"] = f"component:default/{service}"
+        # A sender may post the ref form; strip it so the subject is never
+        # double-prefixed and normalize_service_ref recovers the bare name.
+        envelope["subject"] = f"component:default/{normalize_service_ref(service)}"
 
     return envelope
 

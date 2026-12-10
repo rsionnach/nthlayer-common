@@ -97,8 +97,8 @@ def parse_change(record: dict[str, Any]) -> ChangeEvent:
 
     for field in _REQUIRED_FIELDS:
         value = record.get(field)
-        if not isinstance(value, str) or not value:
-            raise ChangeValidationError(field, "required, a non-empty string")
+        if not isinstance(value, str) or not value.strip():
+            raise ChangeValidationError(field, "required, a non-blank string")
 
     change_type = record["change_type"]
     if change_type not in CHANGE_TYPES:

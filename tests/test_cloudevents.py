@@ -2,7 +2,7 @@
 
 import pytest
 
-from nthlayer_common.changes import change_to_dict, parse_change
+from nthlayer_common.changes import change_to_dict, normalize_service_ref, parse_change
 from nthlayer_common.cloudevents import (
     _ce_type_for_assessment,
     _ce_type_for_verdict,
@@ -351,6 +351,14 @@ class TestWrapChange:
     def test_wrap_change_every_type(self, change_type):
         ce = wrap_change(_change(change_type=change_type))
         assert ce["type"] == f"io.nthlayer.change.{change_type}.v1"
+
+    @pytest.mark.parametrize("service", ["checkout", "component:default/checkout", "component:payments/checkout"])
+    def test_wrap_change_subject_never_double_prefixed(self, service):
+        # spec "Name normalization": a ref-form service is matched by
+        # stripping on both sides, so the subject must reduce to the bare name
+        ce = wrap_change(_change(service=service))
+        assert ce["subject"] == "component:default/checkout"
+        assert normalize_service_ref(ce["subject"]) == "checkout"
 
     def test_wrap_change_unknown_type(self):
         assert wrap_change(_change(change_type="rollout"))["type"] == "io.nthlayer.change.unknown.v1"
