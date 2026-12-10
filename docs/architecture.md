@@ -34,6 +34,7 @@ src/nthlayer_common/
     explanation.py       # BudgetExplanation + format_explanation()
     api_client.py        # CoreAPIClient — async client for nthlayer-core
     cloudevents.py       # CloudEvents v1.0 envelope helpers (frozen v1.5+)
+    changes.py           # Deploy and config change records (opensrm-l6qh.1)
     metrics.py           # Self-observability Prometheus metrics
     telemetry.py         # NthLayer events as OTel log records (A1 §4.0)
     outcomes.py          # FinancialImpact + compute/estimate helpers (opensrm-jmy.1)
@@ -425,11 +426,39 @@ env sets default deployment ID (default `"default"`).
   correlation_snapshot, topology_drift, contract_divergence,
   retrospective, calibration_signal). Unknown →
   `io.nthlayer.assessment.unknown.v1`.
+- `wrap_change(change, *, component="unknown", deployment_id=None)` —
+  deploy and config changes [opensrm-l6qh.1]; type
+  `io.nthlayer.change.<change_type>.v1` from `changes.CHANGE_TYPES`,
+  unknown → `io.nthlayer.change.unknown.v1`. `time` is the change's
+  `occurred_at`; requires `id` and `occurred_at` (no "now" fallback).
+  Subject is `component:default/<bare name>`: a `component:<namespace>/`
+  ref-form `service` is normalized first, not double-prefixed.
 - `parse_cloudevent(envelope)` — extracts `data`; validates
   specversion/type/source/id and `specversion=="1.0"`; raises on
   missing attrs or wrong specversion. Empty dict if no `data` key.
 - `validate_cloudevent(envelope) -> list[str]` — non-raising batch
   validator; returns issue list (empty = valid).
+
+### Deploy and config changes (`nthlayer_common.changes`)
+
+The record any tool posts to core's `/changes` [opensrm-l6qh.1; spec
+`nthlayer/docs/superpowers/specs/2026-12-09-change-ingestion-design.md`].
+Not OpenSRM §10 change events, which are changes to manifests.
+
+- `ChangeEvent` (frozen): `id`, `service`, `change_type`, `occurred_at`
+  (aware, UTC), `environment="production"`, `summary`, `source`,
+  `details`, `received_at` (set by core only).
+- `CHANGE_TYPES` (`deploy`, `config`, `flag`, `infra`, `other`),
+  `SUMMARY_MAX_CHARS = 500`, `DETAILS_MAX_BYTES = 16384` (compact JSON).
+- `parse_change(record)` validates in a fixed order (required fields,
+  type, timestamp, environment, summary, source, details) and raises `ChangeValidationError`
+  (a `ValueError`) whose `field` names the first failure. A naive
+  timestamp is invalid; an offset is normalized to UTC. A sender's
+  `received_at` is ignored.
+- `change_to_dict(change)` writes UTC `+00:00` strings, omits unset
+  optional fields, and writes `received_at` when set.
+- `normalize_service_ref(name)` strips a leading
+  `component:<namespace>/`; other names are unchanged.
 
 ### Metrics + Telemetry
 
@@ -554,7 +583,14 @@ outside `asc`/`desc` is a ValueError, before any request.
   acquire_lease(case_id, holder, expires_at), release_lease(case_id),
   resolve_case(case_id, resolution_id)); change-freezes
   (create_change_freeze, get_active_freezes,
-  lift_change_freeze(name, lifted_by)); heartbeats
+  lift_change_freeze(name, lifted_by)); deploy and config changes
+  (`submit_change(change)` — POST /changes, 201 stored, 200 identical
+  re-send, 409 change_conflict, 422 change_invalid;
+  `get_changes(*, services, occurred_after, occurred_before,
+  environment=None, limit=100, offset=0)` — GET /changes, `service`
+  repeated per entry, data `{changes, truncated, next_offset}`;
+  empty `services` refused unsent as `no_services`)
+  [opensrm-l6qh.1]; heartbeats
   (heartbeat(component, instance_id, state?),
   get_heartbeats(threshold=30)); manifests (get_manifests,
   get_manifest(service)); component-state

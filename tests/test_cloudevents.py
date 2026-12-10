@@ -2,17 +2,21 @@
 
 import pytest
 
+from nthlayer_common.changes import change_to_dict, normalize_service_ref, parse_change
 from nthlayer_common.cloudevents import (
     _ce_type_for_assessment,
     _ce_type_for_verdict,
     parse_cloudevent,
     validate_cloudevent,
     wrap_assessment,
+    wrap_change,
     wrap_verdict,
 )
 from nthlayer_common.verdicts import create as verdict_create
 from nthlayer_common.verdicts import to_dict
 
+# The spec's field table, literally; not derived from CHANGE_TYPES.
+_SPEC_CHANGE_TYPES = ["deploy", "config", "flag", "infra", "other"]
 
 def _verdict(**overrides):
     base = {
@@ -315,3 +319,65 @@ class TestEnvelopeRoundTrip:
         envelope = wrap_assessment(a, component="observe")
         unwrapped = parse_cloudevent(envelope)
         assert unwrapped == a
+
+
+def _change(**overrides):
+    base = {
+        "id": "chg-test-001",
+        "service": "checkout",
+        "change_type": "deploy",
+        "occurred_at": "2026-12-10T10:00:00+00:00",
+        "environment": "production",
+    }
+    base.update(overrides)
+    return base
+
+
+class TestWrapChange:
+    """Deploy and config changes (opensrm-l6qh.1): io.nthlayer.change.<change_type>.v1."""
+
+    def test_wrap_change_type_and_subject(self):
+        ce = wrap_change(_change(), component="ci", deployment_id="dep-1")
+        assert ce["specversion"] == "1.0"
+        assert ce["type"] == "io.nthlayer.change.deploy.v1"
+        assert ce["subject"] == "component:default/checkout"
+        assert ce["time"] == "2026-12-10T10:00:00+00:00"
+        assert ce["id"] == "chg-test-001"
+        assert ce["source"] == "urn:nthlayer:ci:dep-1"
+        assert ce["datacontenttype"] == "application/json"
+        assert ce["data"] == _change()
+
+    @pytest.mark.parametrize("change_type", _SPEC_CHANGE_TYPES)
+    def test_wrap_change_every_type(self, change_type):
+        ce = wrap_change(_change(change_type=change_type))
+        assert ce["type"] == f"io.nthlayer.change.{change_type}.v1"
+
+    @pytest.mark.parametrize("service", ["checkout", "component:default/checkout", "component:payments/checkout"])
+    def test_wrap_change_subject_never_double_prefixed(self, service):
+        # spec "Name normalization": a ref-form service is matched by
+        # stripping on both sides, so the subject must reduce to the bare name
+        ce = wrap_change(_change(service=service))
+        assert ce["subject"] == "component:default/checkout"
+        assert normalize_service_ref(ce["subject"]) == "checkout"
+
+    def test_wrap_change_unknown_type(self):
+        assert wrap_change(_change(change_type="rollout"))["type"] == "io.nthlayer.change.unknown.v1"
+
+    def test_wrap_change_missing_id_raises(self):
+        c = _change()
+        del c["id"]
+        with pytest.raises(ValueError):
+            wrap_change(c)
+
+    def test_wrap_change_missing_occurred_at_raises(self):
+        # time is when the change took effect; "now" would mis-rank it
+        c = _change()
+        del c["occurred_at"]
+        with pytest.raises(ValueError):
+            wrap_change(c)
+
+    def test_wrap_change_round_trips_through_parse(self):
+        change = parse_change(_change(occurred_at="2026-12-10T11:00:00+01:00", summary="v2"))
+        envelope = wrap_change(change_to_dict(change))
+        assert validate_cloudevent(envelope) == []
+        assert parse_change(parse_cloudevent(envelope)) == change
