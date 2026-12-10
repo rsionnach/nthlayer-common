@@ -4,6 +4,19 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [5.18.0](https://github.com/rsionnach/nthlayer-common/compare/v5.17.0...v5.18.0) (2026-12-10)
+
+
+### Features
+
+* **changes:** add ChangeEvent record and validation (opensrm-l6qh.1) ([bf03f32](https://github.com/rsionnach/nthlayer-common/commit/bf03f32d6a80679ad86feaa63afa921ef00c50a3))
+* **client:** add submit_change and get_changes (opensrm-l6qh.1) ([1578063](https://github.com/rsionnach/nthlayer-common/commit/15780634751984e70259a35f95f7c4cc9ec55e7c))
+
+
+### Documentation
+
+* advisory fold-in for change records (opensrm-l6qh.1) ([1ab3442](https://github.com/rsionnach/nthlayer-common/commit/1ab3442ad70f9d0d4d74ad13f102bd70066bb444))
+
 ## [5.17.0](https://github.com/rsionnach/nthlayer-common/compare/v5.16.0...v5.17.0) (2026-12-08)
 
 
