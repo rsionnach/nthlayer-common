@@ -427,3 +427,115 @@ class TestGetVerdictsOrder:
             await client.get_verdicts(order=bad)
         assert seen == []
         await client.close()
+
+
+class TestChangeMethods:
+    """POST/GET /changes (opensrm-l6qh.1). Never raises; repeated service key."""
+
+    @staticmethod
+    def _client(handler) -> tuple[CoreAPIClient, list[httpx.Request]]:
+        seen: list[httpx.Request] = []
+
+        def recording(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return handler(request)
+
+        client = CoreAPIClient(base_url="http://test", max_retries=0)
+        client._client = httpx.AsyncClient(
+            transport=httpx.MockTransport(recording), base_url="http://test"
+        )
+        return client, seen
+
+    @pytest.mark.asyncio
+    async def test_submit_change_posts_to_changes(self):
+        change = {"id": "chg-1", "service": "checkout", "change_type": "deploy",
+                  "occurred_at": "2026-12-10T10:00:00+00:00"}
+        client, seen = self._client(lambda _r: httpx.Response(201, json={"id": "chg-1"}))
+        result = await client.submit_change(change)
+        assert seen[0].method == "POST"
+        assert seen[0].url.path == "/changes"
+        assert json.loads(seen[0].content) == change
+        assert result.ok is True
+        assert result.status_code == 201
+        await client.close()
+
+    @pytest.mark.asyncio
+    async def test_submit_change_conflict_returned_as_apiresult(self):
+        client, _ = self._client(
+            lambda _r: httpx.Response(409, json={"error": "change_conflict"})
+        )
+        result = await client.submit_change({"id": "chg-1"})
+        assert result.ok is False
+        assert result.status_code == 409
+        assert result.error == "change_conflict"
+        await client.close()
+
+    @pytest.mark.asyncio
+    async def test_get_changes_repeats_service_param(self):
+        body = {"changes": [], "truncated": False, "next_offset": None}
+        client, seen = self._client(lambda _r: httpx.Response(200, json=body))
+        result = await client.get_changes(
+            services=["a", "b"],
+            occurred_after="2026-12-10T09:30:00+00:00",
+            occurred_before="2026-12-10T10:01:00+00:00",
+            limit=50,
+            offset=100,
+        )
+        request = seen[0]
+        assert request.method == "GET"
+        assert request.url.path == "/changes"
+        params = request.url.params
+        assert params.get_list("service") == ["a", "b"]
+        assert "service=a&service=b" in str(request.url)
+        assert params["occurred_after"] == "2026-12-10T09:30:00+00:00"
+        assert params["occurred_before"] == "2026-12-10T10:01:00+00:00"
+        assert params["limit"] == "50"
+        assert params["offset"] == "100"
+        assert "environment" not in params
+        assert result.ok is True
+        assert result.data == body
+        await client.close()
+
+    @pytest.mark.asyncio
+    async def test_get_changes_defaults_and_environment(self):
+        client, seen = self._client(
+            lambda _r: httpx.Response(200, json={"changes": [], "truncated": False, "next_offset": None})
+        )
+        await client.get_changes(
+            services=["checkout"],
+            occurred_after="2026-12-10T09:30:00+00:00",
+            occurred_before="2026-12-10T10:01:00+00:00",
+            environment="staging",
+        )
+        params = seen[0].url.params
+        assert params["environment"] == "staging"
+        assert params["limit"] == "100"
+        assert params["offset"] == "0"
+        await client.close()
+
+    @pytest.mark.asyncio
+    async def test_get_changes_never_raises_on_500(self):
+        client, _ = self._client(lambda _r: httpx.Response(500, json={"error": "boom"}))
+        result = await client.get_changes(
+            services=["checkout"],
+            occurred_after="2026-12-10T09:30:00+00:00",
+            occurred_before="2026-12-10T10:01:00+00:00",
+        )
+        assert result.ok is False
+        assert result.status_code == 500
+        await client.close()
+
+    @pytest.mark.asyncio
+    async def test_get_changes_never_raises_on_connection_failure(self):
+        def refuse(_r):
+            raise httpx.ConnectError("simulated")
+
+        client, _ = self._client(refuse)
+        result = await client.get_changes(
+            services=["checkout"],
+            occurred_after="2026-12-10T09:30:00+00:00",
+            occurred_before="2026-12-10T10:01:00+00:00",
+        )
+        assert result.ok is False
+        assert result.status_code == 0
+        await client.close()

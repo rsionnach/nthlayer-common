@@ -87,7 +87,7 @@ class CoreAPIClient:
         method: str,
         path: str,
         json: dict | None = None,
-        params: dict | None = None,
+        params: dict | list[tuple[str, str]] | None = None,
         expect_header: tuple[str, str] | None = None,
     ) -> APIResult:
         """Make an HTTP request with retry on transient failures.
@@ -280,6 +280,46 @@ class CoreAPIClient:
         if kind:
             params["kind"] = kind
         return await self._request("GET", "/assessments", params=params)
+
+    # -- Deploy and config changes (opensrm-l6qh.1) --
+
+    async def submit_change(self, change: dict) -> APIResult:
+        """POST /changes. 201 stored, 200 already stored with identical
+        content, 409 ``change_conflict``, 422 ``change_invalid``.
+
+        Does not raise; check result.ok and result.status_code.
+        """
+        return await self._request("POST", "/changes", json=change)
+
+    async def get_changes(
+        self,
+        *,
+        services: list[str],
+        occurred_after: str,
+        occurred_before: str,
+        environment: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> APIResult:
+        """GET /changes for a set of services in a time range.
+
+        ``service`` is sent once per entry, so a service and its
+        dependencies come back in one call. ``result.data`` is
+        ``{"changes": [...], "truncated": bool, "next_offset": int | None}``;
+        page with ``offset=next_offset`` while ``truncated`` is true.
+
+        Does not raise; check result.ok and result.status_code.
+        """
+        params: list[tuple[str, str]] = [("service", s) for s in services]
+        params += [
+            ("occurred_after", occurred_after),
+            ("occurred_before", occurred_before),
+            ("limit", str(limit)),
+            ("offset", str(offset)),
+        ]
+        if environment is not None:
+            params.append(("environment", environment))
+        return await self._request("GET", "/changes", params=params)
 
     # -- Cases --
 

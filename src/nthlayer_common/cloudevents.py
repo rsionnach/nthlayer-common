@@ -1,6 +1,7 @@
 """CloudEvents v1.0 envelope helpers for NthLayer events.
 
-Wraps verdicts and assessments in CloudEvents v1.0 envelopes.
+Wraps verdicts, assessments and deploy and config changes in CloudEvents
+v1.0 envelopes.
 The envelope format is stable across v1.5 and v2 — type taxonomy,
 attribute naming, and structure are frozen from v1.5 onwards.
 
@@ -15,6 +16,7 @@ import os
 from datetime import UTC, datetime
 from typing import Any
 
+from nthlayer_common.changes import CHANGE_TYPES
 from nthlayer_common.verdicts.models import VALID_VERDICT_TYPES
 
 # Deployment identity — configurable via env or passed explicitly
@@ -60,6 +62,12 @@ def _ce_type_for_assessment(kind: str) -> str:
     """Compute CloudEvents type attribute for an assessment."""
     subtype = kind if kind in ASSESSMENT_KINDS else "unknown"
     return f"io.nthlayer.assessment.{subtype}.v1"
+
+
+def _ce_type_for_change(change_type: str) -> str:
+    """Compute CloudEvents type attribute for a deploy or config change."""
+    subtype = change_type if change_type in CHANGE_TYPES else "unknown"
+    return f"io.nthlayer.change.{subtype}.v1"
 
 
 def _ce_source(component: str, deployment_id: str | None = None) -> str:
@@ -140,6 +148,52 @@ def wrap_assessment(
         "time": created_at,
         "datacontenttype": "application/json",
         "data": assessment,
+    }
+
+    if service:
+        envelope["subject"] = f"component:default/{service}"
+
+    return envelope
+
+
+def wrap_change(
+    change: dict[str, Any],
+    *,
+    component: str = "unknown",
+    deployment_id: str | None = None,
+) -> dict[str, Any]:
+    """Wrap a deploy or config change dict in a CloudEvents v1.0 envelope.
+
+    Args:
+        change: The change dict, as ``changes.change_to_dict`` writes it.
+                Must have 'id' and 'occurred_at'; 'change_type' and
+                'service' give the type and subject.
+        component: The originating component or tool.
+        deployment_id: Override deployment ID.
+
+    Returns:
+        CloudEvents v1.0 JSON-serializable dict. ``time`` is when the
+        change took effect, so unlike the other wrappers there is no
+        "now" fallback: a change timed at sending would rank wrongly
+        against the breach it may have caused.
+
+    Raises:
+        ValueError: If 'id' or 'occurred_at' is missing.
+    """
+    if "id" not in change:
+        raise ValueError("Change must have an 'id' field")
+    if "occurred_at" not in change:
+        raise ValueError("Change must have an 'occurred_at' field")
+    service = change.get("service")
+
+    envelope: dict[str, Any] = {
+        "specversion": "1.0",
+        "type": _ce_type_for_change(change.get("change_type", "unknown")),
+        "source": _ce_source(component, deployment_id),
+        "id": change["id"],
+        "time": change["occurred_at"],
+        "datacontenttype": "application/json",
+        "data": change,
     }
 
     if service:
