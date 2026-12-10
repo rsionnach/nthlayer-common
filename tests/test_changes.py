@@ -23,6 +23,8 @@ from nthlayer_common.changes import (
     parse_change,
 )
 
+# The spec's field table, literally; not derived from CHANGE_TYPES.
+_SPEC_CHANGE_TYPES = ["deploy", "config", "flag", "infra", "other"]
 
 def _minimal(**overrides) -> dict:
     record = {
@@ -44,7 +46,7 @@ def _details_of_bytes(n: int) -> dict:
 
 
 def test_spec_constants():
-    assert frozenset({"deploy", "config", "flag", "infra", "other"}) == CHANGE_TYPES
+    assert frozenset(_SPEC_CHANGE_TYPES) == CHANGE_TYPES
     assert SUMMARY_MAX_CHARS == 500
     assert DETAILS_MAX_BYTES == 16384
 
@@ -76,7 +78,7 @@ def test_parse_full_change():
     assert change.details == {"version": "v2.14.0", "commit": "abc123"}
 
 
-@pytest.mark.parametrize("change_type", sorted(CHANGE_TYPES))
+@pytest.mark.parametrize("change_type", _SPEC_CHANGE_TYPES)
 def test_every_change_type_accepted(change_type):
     assert parse_change(_minimal(change_type=change_type)).change_type == change_type
 

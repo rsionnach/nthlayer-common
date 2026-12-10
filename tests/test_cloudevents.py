@@ -2,7 +2,7 @@
 
 import pytest
 
-from nthlayer_common.changes import CHANGE_TYPES, change_to_dict, parse_change
+from nthlayer_common.changes import change_to_dict, parse_change
 from nthlayer_common.cloudevents import (
     _ce_type_for_assessment,
     _ce_type_for_verdict,
@@ -15,6 +15,8 @@ from nthlayer_common.cloudevents import (
 from nthlayer_common.verdicts import create as verdict_create
 from nthlayer_common.verdicts import to_dict
 
+# The spec's field table, literally; not derived from CHANGE_TYPES.
+_SPEC_CHANGE_TYPES = ["deploy", "config", "flag", "infra", "other"]
 
 def _verdict(**overrides):
     base = {
@@ -345,7 +347,7 @@ class TestWrapChange:
         assert ce["datacontenttype"] == "application/json"
         assert ce["data"] == _change()
 
-    @pytest.mark.parametrize("change_type", sorted(CHANGE_TYPES))
+    @pytest.mark.parametrize("change_type", _SPEC_CHANGE_TYPES)
     def test_wrap_change_every_type(self, change_type):
         ce = wrap_change(_change(change_type=change_type))
         assert ce["type"] == f"io.nthlayer.change.{change_type}.v1"
