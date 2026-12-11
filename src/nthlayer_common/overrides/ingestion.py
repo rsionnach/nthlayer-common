@@ -26,12 +26,18 @@ logger = structlog.get_logger(__name__)
 
 # Allowlist gate: only "pending" verdicts accept a fresh override.
 # "overridden" is handled separately below for idempotency / conflict.
-_OPEN_FOR_OVERRIDE = frozenset({"pending"})
+# Public: nthlayer-core's /override decides on it [opensrm-dnwp].
+OPEN_FOR_OVERRIDE = frozenset({"pending"})
 
 
-def _build_override(
+def build_override(
     event: OverrideEvent, privacy: OverridePrivacyConfig,
 ) -> Override:
+    """The Override an event records under ``privacy``: the reviewer is
+    hashed unless the wire is trusted (``pre_redacted`` or its deprecated
+    alias ``plaintext_reviewer``), and the reason is dropped under
+    ``exclude_reason``. Public: nthlayer-core builds its override child
+    with it, so both stores record the same Override [opensrm-dnwp]."""
     trust_wire = privacy.plaintext_reviewer or privacy.pre_redacted
     reviewer = event.reviewer if trust_wire else hash_reviewer(event.reviewer)
     return Override(
@@ -81,7 +87,7 @@ def apply_override_to_verdict(
         )
         return None
 
-    new_override = _build_override(event, privacy)
+    new_override = build_override(event, privacy)
 
     current_status = verdict.outcome.status
     existing = verdict.outcome.override
@@ -97,7 +103,7 @@ def apply_override_to_verdict(
         )
         return None
 
-    if current_status not in _OPEN_FOR_OVERRIDE:
+    if current_status not in OPEN_FOR_OVERRIDE:
         logger.warning(
             "override_blocked_by_status",
             decision_id=event.decision_id,
@@ -137,3 +143,9 @@ def apply_override_to_verdict(
             source_system=event.source_system,
         )
         return None
+
+
+# The private names nthlayer-core <= 4.4.2 imports; kept so a released core
+# does not break at import. New code uses the public names [opensrm-dnwp].
+_OPEN_FOR_OVERRIDE = OPEN_FOR_OVERRIDE
+_build_override = build_override

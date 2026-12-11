@@ -24,6 +24,7 @@ from nthlayer_common.verdicts import (
     MemoryStore,
     Outcome,
     OutcomeStatusMismatch,
+    Override,
     Producer,
     Subject,
     Verdict,
@@ -689,3 +690,57 @@ class TestJmy11EmptyStringOptionalNormalisation:
         assert second is not None, "empty-string replay must be idempotent"
         assert second.outcome.status == "overridden"
         assert second.outcome.override == first.outcome.override
+
+
+# ---------------------------------------------------------------------------
+# Public override builder and status gate (opensrm-dnwp)
+# ---------------------------------------------------------------------------
+
+
+class TestPublicOverrideBuilder:
+    """nthlayer-core's /override builds its override child with
+    build_override and gates on OPEN_FOR_OVERRIDE; both are public API now,
+    and the private names a released core (<= 4.4.2) imports still resolve
+    to the same objects."""
+
+    def test_public_names_are_exported(self):
+        import nthlayer_common.overrides as overrides
+
+        assert {"build_override", "OPEN_FOR_OVERRIDE"} <= set(overrides.__all__)
+        assert frozenset({"pending"}) == overrides.OPEN_FOR_OVERRIDE
+
+    def test_private_names_alias_the_public_ones(self):
+        from nthlayer_common.overrides import OPEN_FOR_OVERRIDE, build_override, ingestion
+
+        assert ingestion._build_override is build_override
+        assert ingestion._OPEN_FOR_OVERRIDE is OPEN_FOR_OVERRIDE
+
+    def test_build_override_hashes_the_reviewer_by_default(self):
+        from nthlayer_common.overrides import build_override
+
+        event = _event()
+        override = build_override(event, OverridePrivacyConfig())
+        assert override == Override(
+            by=hash_reviewer("analyst-047"),
+            at=event.timestamp,
+            action="escalate_to_review",
+            reasoning="Model regression - underwriting-v3 miscalibrated",
+            original_action="approve",
+            confidence_at_decision=0.71,
+            source_system="internal-review-ui",
+        )
+
+    @pytest.mark.parametrize(
+        "privacy",
+        [OverridePrivacyConfig(pre_redacted=True), OverridePrivacyConfig(plaintext_reviewer=True)],
+    )
+    def test_build_override_trusts_a_redacted_wire(self, privacy):
+        from nthlayer_common.overrides import build_override
+
+        assert build_override(_event(), privacy).by == "analyst-047"
+
+    def test_build_override_drops_the_reason_when_excluded(self):
+        from nthlayer_common.overrides import build_override
+
+        override = build_override(_event(), OverridePrivacyConfig(exclude_reason=True))
+        assert override.reasoning is None
