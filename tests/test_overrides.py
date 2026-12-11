@@ -12,10 +12,12 @@ from datetime import UTC, datetime
 import pytest
 
 from nthlayer_common.overrides import (
+    OPEN_FOR_OVERRIDE,
     REVERSAL_EVENT_NAME,
     OverrideEvent,
     OverridePrivacyConfig,
     apply_override_to_verdict,
+    build_override,
     hash_reviewer,
     map_webhook_to_override,
 )
@@ -710,14 +712,12 @@ class TestPublicOverrideBuilder:
         assert frozenset({"pending"}) == overrides.OPEN_FOR_OVERRIDE
 
     def test_private_names_alias_the_public_ones(self):
-        from nthlayer_common.overrides import OPEN_FOR_OVERRIDE, build_override, ingestion
+        from nthlayer_common.overrides import ingestion
 
         assert ingestion._build_override is build_override
         assert ingestion._OPEN_FOR_OVERRIDE is OPEN_FOR_OVERRIDE
 
     def test_build_override_hashes_the_reviewer_by_default(self):
-        from nthlayer_common.overrides import build_override
-
         event = _event()
         override = build_override(event, OverridePrivacyConfig())
         assert override == Override(
@@ -735,12 +735,8 @@ class TestPublicOverrideBuilder:
         [OverridePrivacyConfig(pre_redacted=True), OverridePrivacyConfig(plaintext_reviewer=True)],
     )
     def test_build_override_trusts_a_redacted_wire(self, privacy):
-        from nthlayer_common.overrides import build_override
-
         assert build_override(_event(), privacy).by == "analyst-047"
 
     def test_build_override_drops_the_reason_when_excluded(self):
-        from nthlayer_common.overrides import build_override
-
         override = build_override(_event(), OverridePrivacyConfig(exclude_reason=True))
         assert override.reasoning is None

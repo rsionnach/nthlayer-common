@@ -25,8 +25,11 @@ logger = structlog.get_logger(__name__)
 
 
 # Allowlist gate: only "pending" verdicts accept a fresh override.
-# "overridden" is handled separately below for idempotency / conflict.
-# Public: nthlayer-core's /override decides on it [opensrm-dnwp].
+# "overridden" is NOT in it: an identical replay onto an overridden verdict
+# is idempotent and a different one conflicts, a rule each consumer applies
+# itself before this gate (apply_override_to_verdict below; core's /override).
+# Public: nthlayer-core's /override decides on it [opensrm-dnwp]. Private
+# alias _OPEN_FOR_OVERRIDE: end of module.
 OPEN_FOR_OVERRIDE = frozenset({"pending"})
 
 
@@ -147,5 +150,6 @@ def apply_override_to_verdict(
 
 # The private names nthlayer-core <= 4.4.2 imports; kept so a released core
 # does not break at import. New code uses the public names [opensrm-dnwp].
+# Removing them breaks those cores, which allow common <6.0.0: remove in 6.0.0.
 _OPEN_FOR_OVERRIDE = OPEN_FOR_OVERRIDE
 _build_override = build_override

@@ -223,11 +223,13 @@ privacy controls, and verdict binding (opensrm-jmy.4, spec §4).
 - `build_override(event, privacy) -> Override` — the Override an event
   records (reviewer hashed unless `pre_redacted`, reason dropped under
   `exclude_reason`), and `OPEN_FOR_OVERRIDE` — the outcome statuses a
-  fresh override may replace (`{"pending"}`). Public for nthlayer-core's
+  fresh override may replace (`{"pending"}`). An identical replay onto an
+  `overridden` verdict is idempotent and a different one conflicts; that rule
+  is not in the set, and each consumer applies it before the gate. Public for nthlayer-core's
   `/override`, which writes an override child rather than calling
   `apply_override_to_verdict` [opensrm-dnwp]. The old private names
   `_build_override` / `_OPEN_FOR_OVERRIDE` stay as aliases for released
-  cores (<= 4.4.2).
+  cores (<= 4.4.2), until common 6.0.0.
 
 ### Governance bridge (`nthlayer_common.governance_bridge`)
 
