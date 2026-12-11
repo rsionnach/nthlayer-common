@@ -4,6 +4,18 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [5.19.0](https://github.com/rsionnach/nthlayer-common/compare/v5.18.0...v5.19.0) (2026-12-11)
+
+
+### Features
+
+* public build_override and OPEN_FOR_OVERRIDE (opensrm-dnwp) ([d3aac9f](https://github.com/rsionnach/nthlayer-common/commit/d3aac9f6741558a695e077aa5b7b45c0a8ead5cf))
+
+
+### Documentation
+
+* advisory fold-in from the opensrm-dnwp common gate ([b37626c](https://github.com/rsionnach/nthlayer-common/commit/b37626caf4d0b2c2a8ced1354b45c4adf06d8c62))
+
 ## [5.18.0](https://github.com/rsionnach/nthlayer-common/compare/v5.17.0...v5.18.0) (2026-12-10)
 
 
