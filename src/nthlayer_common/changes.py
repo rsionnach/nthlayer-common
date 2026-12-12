@@ -36,7 +36,7 @@ class ServiceRefError(ValueError):
 
     OpenSRM names a service by a Backstage entity ref (spec/v2/AUTHORING.md
     §6.5), and a short ``component:checkout`` is refused rather than guessed
-    at (opensrm-pmmz, Rob's ruling 2026-12-12).
+    at (opensrm-pmmz).
     """
 
 
@@ -97,9 +97,9 @@ def parse_change(record: dict[str, Any]) -> ChangeEvent:
     """Validate a change record and return a ``ChangeEvent``.
 
     Checks run in a fixed order (required fields, then the service ref, type,
-    timestamp, environment, summary, source, details) so the field an error names is
-    deterministic. A
-    ``received_at`` in the input is ignored: only core sets it.
+    timestamp, environment, summary, source, details) so the field an error
+    names is deterministic. A ``received_at`` in the input is ignored: only
+    core sets it.
 
     Raises:
         ChangeValidationError: naming the first field that fails.
@@ -197,20 +197,19 @@ def validate_service_ref(name: str) -> None:
             ``component:default/ ``, ``component:a/b/c``,
             ``Component:default/checkout`` or `` component:default/checkout``.
             AUTHORING §6.5 has one ref form, and a short one is refused, not
-            read as a guess (opensrm-pmmz, Rob's ruling 2026-12-12).
+            read as a guess (opensrm-pmmz).
     """
     if not name.lstrip().lower().startswith(_COMPONENT_PREFIX):
         return
-    parts = name[len(_COMPONENT_PREFIX):].split("/")
-    if (
-        not name.startswith(_COMPONENT_PREFIX)
-        or len(parts) != 2
-        or not all(part.strip() == part and part for part in parts)
-    ):
+    expected = "component:<namespace>/<name> (e.g. component:default/checkout)"
+    if not name.startswith(_COMPONENT_PREFIX):
         raise ServiceRefError(
-            f"{name!r} is not a service ref of the form "
-            "component:<namespace>/<name> (e.g. component:default/checkout)"
+            f"{name!r} is not a service ref of the form {expected}: the kind "
+            "must be lowercase component: with no leading whitespace"
         )
+    parts = name[len(_COMPONENT_PREFIX):].split("/")
+    if len(parts) != 2 or not all(part and part.strip() == part for part in parts):
+        raise ServiceRefError(f"{name!r} is not a service ref of the form {expected}")
 
 
 def normalize_service_ref(name: str) -> str:
@@ -218,10 +217,11 @@ def normalize_service_ref(name: str) -> str:
 
     CloudEvents subjects and Backstage refs name a service as
     ``component:default/checkout``; manifests and changes name it
-    ``checkout``. Total, for read paths: a ref ``validate_service_ref``
-    refuses (``component:checkout``) is returned unchanged and so matches no
-    service, as stored rows from before the refusal must not raise
-    (opensrm-pmmz).
+    ``checkout``. Total, for read paths, as stored rows from before the
+    ingest refusal must not raise (opensrm-pmmz): a short ref
+    (``component:checkout``) is returned unchanged and so matches no service.
+    Other refs ``validate_service_ref`` refuses may still be stripped
+    (``component:/checkout`` gives ``checkout``).
     """
     if name.startswith(_COMPONENT_PREFIX):
         _, sep, rest = name[len(_COMPONENT_PREFIX):].partition("/")
