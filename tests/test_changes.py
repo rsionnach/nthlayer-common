@@ -277,8 +277,12 @@ def test_normalize_service_ref(name, expected):
 
 
 # Rob's ruling on opensrm-pmmz (2026-12-12): REFUSE at ingest. The short form
-# the bead names, and each other way a `component:` ref can miss §6.5's one
-# form (lowercase kind, `<namespace>/<name>`, both parts present).
+# the bead names, and each other way a `component:` ref can miss §6.5's
+# `<kind>:<namespace>/<name>` with both parts present. §6.5 gives the kind in
+# lowercase only and does not say whether case matters; the case variants
+# here are this bead's choice (pmmz edge-cases review), because
+# normalize_service_ref strips only `component:`, so a `Component:` ref
+# could never match its service.
 _REFUSED_REFS = [
     "component:checkout",
     "component:",

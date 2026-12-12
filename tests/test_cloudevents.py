@@ -367,6 +367,17 @@ class TestWrapChange:
         with pytest.raises(ServiceRefError):
             wrap_change(_change(service="component:checkout"))
 
+    @pytest.mark.parametrize("missing", ["absent", None, ""])
+    def test_wrap_change_without_a_service_has_no_subject(self, missing):
+        # The ref check runs only on a service that is there: a change
+        # with none still wraps, with no subject (opensrm-pmmz).
+        change = _change()
+        if missing == "absent":
+            del change["service"]
+        else:
+            change["service"] = missing
+        assert "subject" not in wrap_change(change)
+
     def test_wrap_change_unknown_type(self):
         assert wrap_change(_change(change_type="rollout"))["type"] == "io.nthlayer.change.unknown.v1"
 
