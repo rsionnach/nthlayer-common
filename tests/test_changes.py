@@ -18,6 +18,7 @@ from nthlayer_common.changes import (
     SUMMARY_MAX_CHARS,
     ChangeEvent,
     ChangeValidationError,
+    ServiceRefError,
     change_to_dict,
     normalize_service_ref,
     parse_change,
@@ -259,11 +260,72 @@ def test_change_to_dict_writes_received_at_when_set():
     assert change_to_dict(change)["received_at"] == "2026-12-10T09:00:05+00:00"
 
 
+# The ref grammar is spec/v2/AUTHORING.md §6.5's `<kind>:<namespace>/<name>`
+# (`component:default/payment-service`); a bare name is what manifests and
+# changes use (metadata.name, DNS style).
 @pytest.mark.parametrize(("name", "expected"), [
     ("component:default/checkout", "checkout"),
+    ("component:default/payment-service", "payment-service"),
     ("component:payments/ledger", "ledger"),
     ("checkout", "checkout"),
-    ("component:checkout", "component:checkout"),
+    # Other kinds are not service refs and pass through unchanged.
+    ("group:default/sre-payments", "group:default/sre-payments"),
 ])
 def test_normalize_service_ref(name, expected):
     assert normalize_service_ref(name) == expected
+
+
+# Rob's ruling on opensrm-pmmz (2026-12-12): REFUSE. The short form the bead
+# names, and each other way a `component:` ref can miss §6.5's one form.
+@pytest.mark.parametrize("name", [
+    "component:checkout",
+    "component:",
+    "component:/checkout",
+    "component:default/",
+    "component:/",
+    "component:default/checkout/extra",
+])
+def test_normalize_service_ref_refuses_a_ref_outside_the_spec_form(name):
+    with pytest.raises(ServiceRefError) as excinfo:
+        normalize_service_ref(name)
+    assert isinstance(excinfo.value, ValueError)
+    assert repr(name) in str(excinfo.value)
+
+
+@pytest.mark.parametrize("service", ["component:checkout", "component:default/"])
+def test_parse_change_refuses_a_short_component_ref(service):
+    record = {
+        "id": "chg-1",
+        "service": service,
+        "change_type": "deploy",
+        "occurred_at": "2026-12-10T09:00:00+00:00",
+    }
+    with pytest.raises(ChangeValidationError) as excinfo:
+        parse_change(record)
+    assert excinfo.value.field == "service"
+    assert isinstance(excinfo.value.__cause__, ServiceRefError)
+
+
+def test_parse_change_names_the_service_before_later_fields():
+    # The service ref is checked right after the required fields, so a record
+    # failing both reports `service` (the documented fixed order).
+    record = {
+        "id": "chg-1",
+        "service": "component:checkout",
+        "change_type": "not-a-type",
+        "occurred_at": "2026-12-10T09:00:00+00:00",
+    }
+    with pytest.raises(ChangeValidationError) as excinfo:
+        parse_change(record)
+    assert excinfo.value.field == "service"
+
+
+@pytest.mark.parametrize("service", ["checkout", "component:default/checkout"])
+def test_parse_change_keeps_a_valid_service_as_sent(service):
+    record = {
+        "id": "chg-1",
+        "service": service,
+        "change_type": "deploy",
+        "occurred_at": "2026-12-10T09:00:00+00:00",
+    }
+    assert parse_change(record).service == service

@@ -178,7 +178,9 @@ def wrap_change(
         against the breach it may have caused.
 
     Raises:
-        ValueError: If 'id' or 'occurred_at' is missing.
+        ValueError: If 'id' or 'occurred_at' is missing, or 'service' is a
+            ``component:`` ref not of the form ``component:<namespace>/<name>``
+            (``ServiceRefError``, from ``normalize_service_ref``).
     """
     if "id" not in change:
         raise ValueError("Change must have an 'id' field")

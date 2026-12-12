@@ -360,6 +360,13 @@ class TestWrapChange:
         assert ce["subject"] == "component:default/checkout"
         assert normalize_service_ref(ce["subject"]) == "checkout"
 
+    def test_wrap_change_refuses_a_short_component_ref(self):
+        # opensrm-pmmz: a short ref has no bare name to put in the subject.
+        from nthlayer_common.changes import ServiceRefError
+
+        with pytest.raises(ServiceRefError):
+            wrap_change(_change(service="component:checkout"))
+
     def test_wrap_change_unknown_type(self):
         assert wrap_change(_change(change_type="rollout"))["type"] == "io.nthlayer.change.unknown.v1"
 

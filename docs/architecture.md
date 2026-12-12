@@ -470,8 +470,13 @@ Not OpenSRM §10 change events, which are changes to manifests.
   `received_at` is ignored.
 - `change_to_dict(change)` writes UTC `+00:00` strings, omits unset
   optional fields, and writes `received_at` when set.
-- `normalize_service_ref(name)` strips a leading
-  `component:<namespace>/`; other names are unchanged.
+- `normalize_service_ref(name)` returns `<name>` for
+  `component:<namespace>/<name>`; a name without the `component:` prefix is
+  unchanged. Any other `component:` ref (`component:checkout`, an empty
+  namespace or name, a further `/`) raises `ServiceRefError` (a
+  `ValueError`): spec/v2/AUTHORING.md §6.5 has one ref form, and a short one
+  is refused rather than guessed at [opensrm-pmmz]. `parse_change` applies
+  it, so such a change fails as `ChangeValidationError` on `service`.
 
 ### Metrics + Telemetry
 

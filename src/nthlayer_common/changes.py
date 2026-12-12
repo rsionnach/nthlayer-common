@@ -31,6 +31,15 @@ _REQUIRED_FIELDS = ("id", "service", "change_type", "occurred_at")
 _COMPONENT_PREFIX = "component:"
 
 
+class ServiceRefError(ValueError):
+    """A ``component:`` service ref that is not ``component:<namespace>/<name>``.
+
+    OpenSRM names a service by a Backstage entity ref (spec/v2/AUTHORING.md
+    §6.5), and a short ``component:checkout`` is refused rather than guessed
+    at (opensrm-pmmz, Rob's ruling 2026-12-12).
+    """
+
+
 class ChangeValidationError(ValueError):
     """A change record failed validation. ``field`` names the failing field."""
 
@@ -87,8 +96,8 @@ def _optional_str(record: dict[str, Any], field: str) -> str | None:
 def parse_change(record: dict[str, Any]) -> ChangeEvent:
     """Validate a change record and return a ``ChangeEvent``.
 
-    Checks run in a fixed order (required fields, then type, timestamp,
-    environment, summary, source, details) so the field an error names is
+    Checks run in a fixed order (required fields, then the service ref, type,
+    timestamp, environment, summary, source, details) so the field an error names is
     deterministic. A
     ``received_at`` in the input is ignored: only core sets it.
 
@@ -102,6 +111,11 @@ def parse_change(record: dict[str, Any]) -> ChangeEvent:
         value = record.get(field)
         if not isinstance(value, str) or not value.strip():
             raise ChangeValidationError(field, "required, a non-blank string")
+
+    try:
+        normalize_service_ref(record["service"])
+    except ServiceRefError as exc:
+        raise ChangeValidationError("service", str(exc)) from exc
 
     change_type = record["change_type"]
     if change_type not in CHANGE_TYPES:
@@ -168,14 +182,27 @@ def change_to_dict(change: ChangeEvent) -> dict[str, Any]:
 
 
 def normalize_service_ref(name: str) -> str:
-    """Strip a leading ``component:<namespace>/``; other names are unchanged.
+    """The bare service name: ``component:<namespace>/<name>`` gives ``<name>``.
 
     CloudEvents subjects and Backstage refs name a service as
     ``component:default/checkout``; manifests and changes name it
-    ``checkout``.
+    ``checkout``. A name without the ``component:`` prefix is returned
+    unchanged.
+
+    Raises:
+        ServiceRefError: the name starts with ``component:`` but is not
+            exactly ``component:<namespace>/<name>`` with both parts
+            non-empty: ``component:checkout`` (no namespace),
+            ``component:/checkout``, ``component:default/`` or
+            ``component:a/b/c``. AUTHORING §6.5 has one ref form, and a
+            short one is refused, not read as a guess (opensrm-pmmz).
     """
-    if name.startswith(_COMPONENT_PREFIX):
-        _, sep, rest = name[len(_COMPONENT_PREFIX):].partition("/")
-        if sep and rest:
-            return rest
-    return name
+    if not name.startswith(_COMPONENT_PREFIX):
+        return name
+    parts = name[len(_COMPONENT_PREFIX):].split("/")
+    if len(parts) != 2 or not all(parts):
+        raise ServiceRefError(
+            f"{name!r} is not a service ref of the form "
+            "component:<namespace>/<name> (e.g. component:default/checkout)"
+        )
+    return parts[1]
