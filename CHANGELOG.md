@@ -4,6 +4,18 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [5.21.0](https://github.com/rsionnach/nthlayer-common/compare/v5.20.0...v5.21.0) (2026-12-12)
+
+
+### Features
+
+* refuse a short component:&lt;name&gt; service ref (opensrm-pmmz) ([74e6524](https://github.com/rsionnach/nthlayer-common/commit/74e652488ed4b18dd75acf2c5787807179803e74))
+
+
+### Documentation
+
+* advisory fold-ins for the service-ref refusal (opensrm-pmmz) ([0ec2f75](https://github.com/rsionnach/nthlayer-common/commit/0ec2f75ef46dbfb5b1bb5f5947a25ffeb3c7b78e))
+
 ## [5.20.0](https://github.com/rsionnach/nthlayer-common/compare/v5.19.0...v5.20.0) (2026-12-12)
 
 
