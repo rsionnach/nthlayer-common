@@ -6,11 +6,12 @@ Fixtures follow spec/v2/AUTHORING.md §4's judgment_slo example
 """
 
 import pytest
+import yaml
 from test_judgment_series import _QUANTITY
 from test_threshold_series import _addendum_kinds
 
 import nthlayer_common.manifest as manifest
-from nthlayer_common.manifest import V2_JUDGMENT_SLO_TYPES
+from nthlayer_common.manifest import V2_JUDGMENT_SLO_TYPES, load_manifest
 from nthlayer_common.manifest.judgment_series import (
     JUDGMENT_RATIOS,
     JudgmentRatio,
@@ -97,12 +98,51 @@ def test_a_service_cannot_close_the_selector():
     )
 
 
-def test_an_empty_service_is_refused():
-    # service="" selects series without the label, not none.
+@pytest.mark.parametrize("service", ["", "a\nb", "a\tb", "a\x00b", 123, None])
+def test_a_service_that_is_not_a_printable_name_is_refused(service):
+    # service="" selects series WITHOUT the label, not none; a control
+    # character cannot sit in a PromQL string; a non-string is a parse slip.
     with pytest.raises(ValueError):
-        window_increase("s", "", WINDOW)
+        window_increase("s", service, WINDOW)
     with pytest.raises(ValueError):
-        judgment_ratio_query("reversal_rate", "", WINDOW)
+        judgment_ratio_query("reversal_rate", service, WINDOW)
+
+
+def _srm_v1(tmp_path, name, window):
+    # srm/v1's flat judgment SLO (as in test_target_unit_equivalence.py).
+    # The parser takes window and name as written, unchecked.
+    path = tmp_path / "svc.yaml"
+    path.write_text(yaml.safe_dump({
+        "apiVersion": "srm/v1",
+        "kind": "ServiceReliabilityManifest",
+        "metadata": {"name": name, "team": "payments", "tier": "critical"},
+        "spec": {
+            "type": "ai-gate",
+            "slos": {"reversal_rate": {"target": 98.5, "window": window}},
+        },
+    }))
+    manifest = load_manifest(path)
+    (slo,) = [s for s in manifest.slos if s.judgment_type == "reversal_rate"]
+    return manifest.name, slo.window
+
+
+@pytest.mark.parametrize(
+    ("name", "window"),
+    [("svc", "1h30m"), ("svc", "0d"), ("svc", 30), ("svc", "P7D"), (123, "7d")],
+)
+def test_a_parsed_manifest_can_carry_values_the_builder_refuses(tmp_path, name, window):
+    # The contract callers rely on: these load, and the builder raises
+    # ValueError (never AttributeError), for the caller to report the SLO
+    # as not evaluable.
+    service, slo_window = _srm_v1(tmp_path, name, window)
+    assert (service, slo_window) == (name, window)
+    with pytest.raises(ValueError):
+        judgment_ratio_query("reversal_rate", service, slo_window)
+
+
+def test_a_parsed_manifest_with_a_duration_window_builds(tmp_path):
+    service, slo_window = _srm_v1(tmp_path, "svc", "7d")
+    assert judgment_ratio_query("reversal_rate", service, slo_window).count("[7d]") == 3
 
 
 @pytest.mark.parametrize("kind", ["high_confidence_failure", "calibration", ""])

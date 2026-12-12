@@ -61,15 +61,20 @@ def window_increase(series: str, service: str, window: str) -> str:
     """``sum(increase(series{service="..."}[window]))``: events in the window.
 
     ``service`` is escaped as a PromQL string (backslash and double quote),
-    so a name cannot close the selector. An empty ``service`` raises
-    ValueError: ``service=""`` matches every series WITHOUT the label, which
-    would count other services' events. ``window`` must be a nonzero
-    schema.json Duration (``30d``, ``1h``), as a manifest's window is;
-    anything else raises ValueError rather than build a query Prometheus
-    rejects (a range vector needs a positive range).
+    so a name cannot close the selector. ``window`` must be a nonzero
+    schema.json Duration (``30d``, ``1h``).
+
+    Both come from a parsed manifest, and the parsers check neither: an
+    srm/v1 manifest loads with ``window: 1h30m`` or ``name: 123``. So this
+    raises ValueError for a ``service`` that is not a non-empty printable
+    string (``service=""`` would match every series WITHOUT the label,
+    counting other services' events; a control character cannot sit in a
+    PromQL string) and for a ``window`` that is not a positive Duration,
+    rather than build a query Prometheus rejects or misreads. Callers must
+    handle it, by reporting that SLO as not evaluable.
     """
-    if not service:
-        raise ValueError("service must not be empty")
+    if not isinstance(service, str) or not service or not service.isprintable():
+        raise ValueError(f"service must be a non-empty printable string: {service!r}")
     if duration_seconds(window) <= 0:
         raise ValueError(f"window must be longer than zero: {window!r}")
     value = service.replace("\\", "\\\\").replace('"', '\\"')
@@ -82,7 +87,7 @@ def judgment_ratio_terms(kind: str, service: str, window: str) -> tuple[str, str
     The numerator is zero, not absent, where only the denominator has a
     series: a counter has no series until its first event, so a service
     with decisions and no reversal yet reads 0, not no data. KeyError for a
-    kind not in JUDGMENT_RATIOS.
+    kind not in JUDGMENT_RATIOS; ValueError as for ``window_increase``.
     """
     ratio = JUDGMENT_RATIOS[kind]
     denominator = window_increase(ratio.denominator, service, window)
