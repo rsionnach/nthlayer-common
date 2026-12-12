@@ -22,7 +22,13 @@ from nthlayer_common.manifest.evaluation import (
 from nthlayer_common.manifest.judgment_series import (
     DECISION_CONFIDENCE_SERIES,
     DECISIONS_SERIES,
+    JUDGMENT_RATIOS,
     REVERSALS_SERIES,
+    JudgmentRatio,
+    guarded_ratio,
+    judgment_ratio_query,
+    judgment_ratio_terms,
+    window_increase,
 )
 from nthlayer_common.manifest.models import (
     DEFAULT_TRACE_EMITTER,
@@ -202,6 +208,12 @@ __all__ = [
     "ERROR_BUDGET_REMAINING",
     "SloSeries",
     "DECISIONS_SERIES",
+    "JUDGMENT_RATIOS",
+    "JudgmentRatio",
+    "guarded_ratio",
+    "judgment_ratio_query",
+    "judgment_ratio_terms",
+    "window_increase",
     "REVERSALS_SERIES",
     "DECISION_CONFIDENCE_SERIES",
     "BreachAction",
