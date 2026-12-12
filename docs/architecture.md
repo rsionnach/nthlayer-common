@@ -58,7 +58,10 @@ src/nthlayer_common/
                          #     lower_bound, beyond_top_bucket)
                          #   + judgment_series.py: A1 §4.5 decisions,
                          #     reversals and decision-confidence series
-                         #     names (public, re-exported; opensrm-l3rp)
+                         #     names (public, re-exported; opensrm-l3rp),
+                         #     and JUDGMENT_RATIOS + judgment_ratio_terms/
+                         #     judgment_ratio_query: the ratio generate
+                         #     records and workers queries (opensrm-wo62.3)
                          #   + slo_series.py: classical-SLO recording-rule
                          #     contract, SloSeries + ERROR_BUDGET_REMAINING
                          #     (public, re-exported; opensrm-h0at)
