@@ -4,6 +4,13 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [5.20.0](https://github.com/rsionnach/nthlayer-common/compare/v5.19.0...v5.20.0) (2026-12-12)
+
+
+### Features
+
+* shared judgment ratio contract and PromQL builder (opensrm-wo62.3) ([3261fa6](https://github.com/rsionnach/nthlayer-common/commit/3261fa6943839b133e67af0aa4faa61397ef73aa))
+
 ## [5.19.0](https://github.com/rsionnach/nthlayer-common/compare/v5.18.0...v5.19.0) (2026-12-11)
 
 
