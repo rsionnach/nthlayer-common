@@ -31,6 +31,15 @@ _REQUIRED_FIELDS = ("id", "service", "change_type", "occurred_at")
 _COMPONENT_PREFIX = "component:"
 
 
+class ServiceRefError(ValueError):
+    """A ``component:`` service ref that is not ``component:<namespace>/<name>``.
+
+    OpenSRM names a service by a Backstage entity ref (spec/v2/AUTHORING.md
+    §6.5), and a short ``component:checkout`` is refused rather than guessed
+    at (opensrm-pmmz).
+    """
+
+
 class ChangeValidationError(ValueError):
     """A change record failed validation. ``field`` names the failing field."""
 
@@ -87,10 +96,10 @@ def _optional_str(record: dict[str, Any], field: str) -> str | None:
 def parse_change(record: dict[str, Any]) -> ChangeEvent:
     """Validate a change record and return a ``ChangeEvent``.
 
-    Checks run in a fixed order (required fields, then type, timestamp,
-    environment, summary, source, details) so the field an error names is
-    deterministic. A
-    ``received_at`` in the input is ignored: only core sets it.
+    Checks run in a fixed order (required fields, then the service ref, type,
+    timestamp, environment, summary, source, details) so the field an error
+    names is deterministic. A ``received_at`` in the input is ignored: only
+    core sets it.
 
     Raises:
         ChangeValidationError: naming the first field that fails.
@@ -102,6 +111,11 @@ def parse_change(record: dict[str, Any]) -> ChangeEvent:
         value = record.get(field)
         if not isinstance(value, str) or not value.strip():
             raise ChangeValidationError(field, "required, a non-blank string")
+
+    try:
+        validate_service_ref(record["service"])
+    except ServiceRefError as exc:
+        raise ChangeValidationError("service", str(exc)) from exc
 
     change_type = record["change_type"]
     if change_type not in CHANGE_TYPES:
@@ -167,12 +181,47 @@ def change_to_dict(change: ChangeEvent) -> dict[str, Any]:
     return record
 
 
+def validate_service_ref(name: str) -> None:
+    """Refuse a ``component:`` ref that is not ``component:<namespace>/<name>``.
+
+    For ingest (``parse_change``, ``wrap_change``); read paths use
+    ``normalize_service_ref``, which never raises. A name that does not start
+    with ``component:`` (after leading whitespace, in any case) is a bare
+    name and is not checked here.
+
+    Raises:
+        ServiceRefError: the name starts with ``component:`` but is not
+            exactly ``component:<namespace>/<name>``, lowercase kind, with
+            both parts non-blank: ``component:checkout`` (no namespace),
+            ``component:/checkout``, ``component:default/``,
+            ``component:default/ ``, ``component:a/b/c``,
+            ``Component:default/checkout`` or `` component:default/checkout``.
+            AUTHORING §6.5 has one ref form, and a short one is refused, not
+            read as a guess (opensrm-pmmz).
+    """
+    if not name.lstrip().lower().startswith(_COMPONENT_PREFIX):
+        return
+    expected = "component:<namespace>/<name> (e.g. component:default/checkout)"
+    if not name.startswith(_COMPONENT_PREFIX):
+        raise ServiceRefError(
+            f"{name!r} is not a service ref of the form {expected}: the kind "
+            "must be lowercase component: with no leading whitespace"
+        )
+    parts = name[len(_COMPONENT_PREFIX):].split("/")
+    if len(parts) != 2 or not all(part and part.strip() == part for part in parts):
+        raise ServiceRefError(f"{name!r} is not a service ref of the form {expected}")
+
+
 def normalize_service_ref(name: str) -> str:
     """Strip a leading ``component:<namespace>/``; other names are unchanged.
 
     CloudEvents subjects and Backstage refs name a service as
     ``component:default/checkout``; manifests and changes name it
-    ``checkout``.
+    ``checkout``. Total, for read paths, as stored rows from before the
+    ingest refusal must not raise (opensrm-pmmz): a short ref
+    (``component:checkout``) is returned unchanged and so matches no service.
+    Other refs ``validate_service_ref`` refuses may still be stripped
+    (``component:/checkout`` gives ``checkout``).
     """
     if name.startswith(_COMPONENT_PREFIX):
         _, sep, rest = name[len(_COMPONENT_PREFIX):].partition("/")

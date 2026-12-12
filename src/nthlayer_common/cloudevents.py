@@ -16,7 +16,11 @@ import os
 from datetime import UTC, datetime
 from typing import Any
 
-from nthlayer_common.changes import CHANGE_TYPES, normalize_service_ref
+from nthlayer_common.changes import (
+    CHANGE_TYPES,
+    normalize_service_ref,
+    validate_service_ref,
+)
 from nthlayer_common.verdicts.models import VALID_VERDICT_TYPES
 
 # Deployment identity — configurable via env or passed explicitly
@@ -178,7 +182,9 @@ def wrap_change(
         against the breach it may have caused.
 
     Raises:
-        ValueError: If 'id' or 'occurred_at' is missing.
+        ValueError: If 'id' or 'occurred_at' is missing, or 'service' is a
+            ``component:`` ref not of the form ``component:<namespace>/<name>``
+            (``ServiceRefError``, from ``validate_service_ref``).
     """
     if "id" not in change:
         raise ValueError("Change must have an 'id' field")
@@ -197,6 +203,7 @@ def wrap_change(
     }
 
     if service:
+        validate_service_ref(service)
         # A sender may post the ``component:<namespace>/<name>`` ref form;
         # strip it so the subject is not double-prefixed and
         # normalize_service_ref recovers the bare name.
