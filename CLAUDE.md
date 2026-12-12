@@ -61,7 +61,7 @@ These are load-bearing — wrong-side mistakes cause silent breakage.
          contract), `manifest/judgment_series.py` (the §4.5 decisions,
          reversals and decision-confidence names, opensrm-l3rp, and the
          judgment ratio contract `JUDGMENT_RATIOS` with its PromQL
-         builders, opensrm-wo62.3) and
+         builders and `guarded_ratio`, opensrm-wo62.3) and
          `manifest/slo_series.py` (classical-SLO
          recording-rule contract, opensrm-h0at) are public, re-exported
          from `manifest/__init__.py`, and sit beside

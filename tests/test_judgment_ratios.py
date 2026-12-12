@@ -15,6 +15,7 @@ from nthlayer_common.manifest import V2_JUDGMENT_SLO_TYPES, load_manifest
 from nthlayer_common.manifest.judgment_series import (
     JUDGMENT_RATIOS,
     JudgmentRatio,
+    guarded_ratio,
     judgment_ratio_query,
     judgment_ratio_terms,
     window_increase,
@@ -39,7 +40,7 @@ def test_reversal_rate_is_reversals_over_decisions_by_service():
     assert JUDGMENT_RATIOS["reversal_rate"] == JudgmentRatio(
         numerator=_QUANTITY["Reversals"],
         denominator=_QUANTITY["Decisions"],
-        labels=("service",),
+        label="service",
     )
 
 
@@ -49,6 +50,23 @@ def test_every_ratio_divides_addendum_counters():
     for kind, ratio in JUDGMENT_RATIOS.items():
         for series in (ratio.numerator, ratio.denominator):
             assert kinds[by_name[series]] == "counter", (kind, series)
+
+
+def test_the_builders_select_on_the_ratio_label(monkeypatch):
+    # The label is the table's, not a literal in the builder.
+    import nthlayer_common.manifest.judgment_series as js
+
+    monkeypatch.setattr(js, "JUDGMENT_RATIOS", {
+        "reversal_rate": JudgmentRatio(_QUANTITY["Reversals"], _QUANTITY["Decisions"], "svc"),
+    })
+    numerator, denominator = js.judgment_ratio_terms("reversal_rate", SERVICE, WINDOW)
+    assert denominator == 'sum(increase(nthlayer_decisions_total{svc="refund-approver"}[7d]))'
+    assert '{service=' not in numerator
+
+
+def test_guarded_ratio_drops_a_zero_denominator():
+    # Generate divides its recorded series with this; no traffic, no sample.
+    assert guarded_ratio("a:rec", "b:rec") == "a:rec / (b:rec > 0)"
 
 
 def test_the_table_is_read_only():
@@ -157,6 +175,7 @@ def test_exported_from_the_manifest_package():
     names = (
         "JUDGMENT_RATIOS",
         "JudgmentRatio",
+        "guarded_ratio",
         "judgment_ratio_query",
         "judgment_ratio_terms",
         "window_increase",
@@ -168,3 +187,4 @@ def test_exported_from_the_manifest_package():
     assert manifest.judgment_ratio_terms is judgment_ratio_terms
     assert manifest.window_increase is window_increase
     assert manifest.JudgmentRatio is JudgmentRatio
+    assert manifest.guarded_ratio is guarded_ratio

@@ -60,7 +60,7 @@ src/nthlayer_common/
                          #     reversals and decision-confidence series
                          #     names (public, re-exported; opensrm-l3rp),
                          #     and JUDGMENT_RATIOS + judgment_ratio_terms/
-                         #     judgment_ratio_query: the ratio generate
+                         #     guarded_ratio/judgment_ratio_query: the ratio generate
                          #     records and workers queries (opensrm-wo62.3)
                          #   + slo_series.py: classical-SLO recording-rule
                          #     contract, SloSeries + ERROR_BUDGET_REMAINING

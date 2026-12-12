@@ -15,8 +15,9 @@ are not pinned here.
 JUDGMENT_RATIOS and the builders below are the shared judgment ratio
 contract (opensrm-wo62.3): for each judgment SLO kind that has rules, the
 series it counts and the PromQL that divides them. generate records the
-ratio from ``judgment_ratio_terms`` and workers queries
-``judgment_ratio_query``, so the two read the same quantity the same way.
+terms from ``judgment_ratio_terms`` and divides the recorded series with
+``guarded_ratio``; workers queries ``judgment_ratio_query``, which is the
+same two pieces composed. So the two read the same quantity the same way.
 high_confidence_failure is not here: it still reads pre-A1 series, which
 differ between the two repos, until opensrm-9v3o moves it to §4.5.
 """
@@ -31,8 +32,9 @@ from nthlayer_common.manifest.thresholds import duration_seconds
 # Decisions: a counter of nthlayer.decision events.
 DECISIONS_SERIES = "nthlayer_decisions_total"
 # Reversals: a counter of nthlayer.reversal events, its own series (not
-# ``reversed="true"`` on decisions), so reversals over decisions in a window
-# is not bounded by 1.
+# ``reversed="true"`` on decisions). So reversals over decisions in a window
+# is not bounded by 1: a reversal of a decision made before the window
+# still counts.
 REVERSALS_SERIES = "nthlayer_reversals_total"
 # Decision confidence: a gauge of nthlayer.decision.confidence.
 DECISION_CONFIDENCE_SERIES = "nthlayer_decision_confidence"
@@ -41,24 +43,24 @@ DECISION_CONFIDENCE_SERIES = "nthlayer_decision_confidence"
 @dataclass(frozen=True)
 class JudgmentRatio:
     """One judgment SLO kind's ratio: ``numerator`` events over
-    ``denominator`` events in the SLO's window, both counters, matched on
-    ``labels`` (N3's ``service``, set to the manifest's metadata.name)."""
+    ``denominator`` events in the SLO's window, both counters, selected by
+    ``label`` (N3's ``service``) equal to the manifest's metadata.name. The
+    builders select on this field."""
 
     numerator: str
     denominator: str
-    labels: tuple[str, ...] = ("service",)
+    label: str = "service"
 
 
 # The judgment SLO kinds that have rules, keyed by spec.judgment_type (a v2
-# SLO's name is free-form). Read-only. Reversals over decisions is not
-# bounded by 1: a reversal of a decision made before the window still counts.
+# SLO's name is free-form). Read-only.
 JUDGMENT_RATIOS = MappingProxyType(
     {"reversal_rate": JudgmentRatio(REVERSALS_SERIES, DECISIONS_SERIES)}
 )
 
 
-def window_increase(series: str, service: str, window: str) -> str:
-    """``sum(increase(series{service="..."}[window]))``: events in the window.
+def window_increase(series: str, service: str, window: str, *, label: str = "service") -> str:
+    """``sum(increase(series{label="service"}[window]))``: events in the window.
 
     ``service`` is escaped as a PromQL string (backslash and double quote),
     so a name cannot close the selector. ``window`` must be a nonzero
@@ -78,7 +80,7 @@ def window_increase(series: str, service: str, window: str) -> str:
     if duration_seconds(window) <= 0:
         raise ValueError(f"window must be longer than zero: {window!r}")
     value = service.replace("\\", "\\\\").replace('"', '\\"')
-    return f'sum(increase({series}{{service="{value}"}}[{window}]))'
+    return f'sum(increase({series}{{{label}="{value}"}}[{window}]))'
 
 
 def judgment_ratio_terms(kind: str, service: str, window: str) -> tuple[str, str]:
@@ -90,18 +92,22 @@ def judgment_ratio_terms(kind: str, service: str, window: str) -> tuple[str, str
     kind not in JUDGMENT_RATIOS; ValueError as for ``window_increase``.
     """
     ratio = JUDGMENT_RATIOS[kind]
-    denominator = window_increase(ratio.denominator, service, window)
-    numerator = window_increase(ratio.numerator, service, window)
+    denominator = window_increase(ratio.denominator, service, window, label=ratio.label)
+    numerator = window_increase(ratio.numerator, service, window, label=ratio.label)
     return f"({numerator} or (0 * {denominator}))", denominator
 
 
-def judgment_ratio_query(kind: str, service: str, window: str) -> str:
-    """``numerator / (denominator > 0)`` for ``kind``, as one query.
+def guarded_ratio(numerator: str, denominator: str) -> str:
+    """``numerator / (denominator > 0)``: the judgment ratio's division.
 
     ``> 0`` drops a zero denominator, so a window with no decisions gives no
     sample (no data) rather than 0/0 = NaN; a missing denominator gives no
-    sample too. The same semantics as generate's recorded ratio.
+    sample too. Takes any two expressions: the raw terms, or the series a
+    recording rule wrote them to.
     """
-    numerator, denominator = judgment_ratio_terms(kind, service, window)
     return f"{numerator} / ({denominator} > 0)"
 
+
+def judgment_ratio_query(kind: str, service: str, window: str) -> str:
+    """``kind``'s ratio as one query: ``guarded_ratio`` of its terms."""
+    return guarded_ratio(*judgment_ratio_terms(kind, service, window))
