@@ -22,6 +22,7 @@ from nthlayer_common.changes import (
     change_to_dict,
     normalize_service_ref,
     parse_change,
+    validate_service_ref,
 )
 
 # The spec's field table, literally; not derived from CHANGE_TYPES.
@@ -275,21 +276,53 @@ def test_normalize_service_ref(name, expected):
     assert normalize_service_ref(name) == expected
 
 
-# Rob's ruling on opensrm-pmmz (2026-12-12): REFUSE. The short form the bead
-# names, and each other way a `component:` ref can miss §6.5's one form.
-@pytest.mark.parametrize("name", [
+# Rob's ruling on opensrm-pmmz (2026-12-12): REFUSE at ingest. The short form
+# the bead names, and each other way a `component:` ref can miss §6.5's one
+# form (lowercase kind, `<namespace>/<name>`, both parts present).
+_REFUSED_REFS = [
     "component:checkout",
     "component:",
     "component:/checkout",
     "component:default/",
     "component:/",
     "component:default/checkout/extra",
-])
-def test_normalize_service_ref_refuses_a_ref_outside_the_spec_form(name):
+    "component:default/ ",
+    "component: /checkout",
+    "Component:default/checkout",
+    "COMPONENT:checkout",
+    " component:checkout",
+]
+
+
+@pytest.mark.parametrize("name", _REFUSED_REFS)
+def test_validate_service_ref_refuses_a_ref_outside_the_spec_form(name):
     with pytest.raises(ServiceRefError) as excinfo:
-        normalize_service_ref(name)
+        validate_service_ref(name)
     assert isinstance(excinfo.value, ValueError)
     assert repr(name) in str(excinfo.value)
+
+
+@pytest.mark.parametrize("name", [
+    "checkout",
+    "payment-service",
+    "component:default/checkout",
+    "component:payments/ledger",
+    "group:default/sre-payments",
+])
+def test_validate_service_ref_accepts_bare_names_and_full_refs(name):
+    assert validate_service_ref(name) is None
+
+
+@pytest.mark.parametrize("name", _REFUSED_REFS)
+def test_normalize_service_ref_never_raises(name):
+    # Read paths (core's query, workers' correlation) run it over stored rows
+    # and manifest names; a short ref stored before the refusal must read as
+    # a non-match, not fail the read (Rob, 2026-12-12: split).
+    assert isinstance(normalize_service_ref(name), str)
+
+
+def test_normalize_service_ref_leaves_a_short_ref_unchanged():
+    assert normalize_service_ref("component:checkout") == "component:checkout"
 
 
 @pytest.mark.parametrize("service", ["component:checkout", "component:default/"])

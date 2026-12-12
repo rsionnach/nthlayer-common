@@ -113,7 +113,7 @@ def parse_change(record: dict[str, Any]) -> ChangeEvent:
             raise ChangeValidationError(field, "required, a non-blank string")
 
     try:
-        normalize_service_ref(record["service"])
+        validate_service_ref(record["service"])
     except ServiceRefError as exc:
         raise ChangeValidationError("service", str(exc)) from exc
 
@@ -181,28 +181,50 @@ def change_to_dict(change: ChangeEvent) -> dict[str, Any]:
     return record
 
 
-def normalize_service_ref(name: str) -> str:
-    """The bare service name: ``component:<namespace>/<name>`` gives ``<name>``.
+def validate_service_ref(name: str) -> None:
+    """Refuse a ``component:`` ref that is not ``component:<namespace>/<name>``.
 
-    CloudEvents subjects and Backstage refs name a service as
-    ``component:default/checkout``; manifests and changes name it
-    ``checkout``. A name without the ``component:`` prefix is returned
-    unchanged.
+    For ingest (``parse_change``, ``wrap_change``); read paths use
+    ``normalize_service_ref``, which never raises. A name that does not start
+    with ``component:`` (after leading whitespace, in any case) is a bare
+    name and is not checked here.
 
     Raises:
         ServiceRefError: the name starts with ``component:`` but is not
-            exactly ``component:<namespace>/<name>`` with both parts
-            non-empty: ``component:checkout`` (no namespace),
-            ``component:/checkout``, ``component:default/`` or
-            ``component:a/b/c``. AUTHORING §6.5 has one ref form, and a
-            short one is refused, not read as a guess (opensrm-pmmz).
+            exactly ``component:<namespace>/<name>``, lowercase kind, with
+            both parts non-blank: ``component:checkout`` (no namespace),
+            ``component:/checkout``, ``component:default/``,
+            ``component:default/ ``, ``component:a/b/c``,
+            ``Component:default/checkout`` or `` component:default/checkout``.
+            AUTHORING §6.5 has one ref form, and a short one is refused, not
+            read as a guess (opensrm-pmmz, Rob's ruling 2026-12-12).
     """
-    if not name.startswith(_COMPONENT_PREFIX):
-        return name
+    if not name.lstrip().lower().startswith(_COMPONENT_PREFIX):
+        return
     parts = name[len(_COMPONENT_PREFIX):].split("/")
-    if len(parts) != 2 or not all(parts):
+    if (
+        not name.startswith(_COMPONENT_PREFIX)
+        or len(parts) != 2
+        or not all(part.strip() == part and part for part in parts)
+    ):
         raise ServiceRefError(
             f"{name!r} is not a service ref of the form "
             "component:<namespace>/<name> (e.g. component:default/checkout)"
         )
-    return parts[1]
+
+
+def normalize_service_ref(name: str) -> str:
+    """Strip a leading ``component:<namespace>/``; other names are unchanged.
+
+    CloudEvents subjects and Backstage refs name a service as
+    ``component:default/checkout``; manifests and changes name it
+    ``checkout``. Total, for read paths: a ref ``validate_service_ref``
+    refuses (``component:checkout``) is returned unchanged and so matches no
+    service, as stored rows from before the refusal must not raise
+    (opensrm-pmmz).
+    """
+    if name.startswith(_COMPONENT_PREFIX):
+        _, sep, rest = name[len(_COMPONENT_PREFIX):].partition("/")
+        if sep and rest:
+            return rest
+    return name
