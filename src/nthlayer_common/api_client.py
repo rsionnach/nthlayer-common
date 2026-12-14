@@ -255,7 +255,11 @@ class CoreAPIClient:
             200 - applied (including idempotent re-apply)
             404 - verdict_not_found (no record or concurrent delete)
             409 - conflict (existing override differs OR CAS miss)
-            422 - validation_error (terminal status block or schema failure)
+            422 - override_not_open, no detail: the outcome in effect is not
+                  open for override (nthlayer-core 4.6.0+; an older core
+                  sends validation_error with no detail) [opensrm-921s];
+                  validation_error or invalid_json, with a detail: the body
+                  was refused (schema failure)
             0   - connection failed (transport layer; result.error populated)
 
         Does not raise; check result.ok and result.status_code.
