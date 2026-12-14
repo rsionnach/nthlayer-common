@@ -601,8 +601,9 @@ outside `asc`/`desc` is a ValueError, before any request.
   resolve_outcome(id, outcome), `apply_override(verdict_id, payload)`
   — POST /verdicts/{id}/override (opensrm-jmy.18): 200=applied/idempotent,
   404=verdict_not_found, 409=conflict, 422=override_not_open (outcome not
-  open; no detail; core 4.6.0+) or validation_error/invalid_json (body
-  refused; with detail),
+  open; no detail; core 4.6.0+; older cores send validation_error with no
+  detail) or validation_error/invalid_json (body refused: schema failure
+  or malformed JSON; with detail),
   0=connection_failed); assessments (submit, get,
   get_assessments(*, service, kind, limit=100)); cases (create, get,
   get_cases(*, state, priority, service, limit=100),

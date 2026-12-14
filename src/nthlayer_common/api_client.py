@@ -251,15 +251,20 @@ class CoreAPIClient:
 
         Calls POST /verdicts/{verdict_id}/override on the core API.
 
-        Status code mapping (interpret via result.status_code, not result.ok):
+        Status code mapping (interpret via result.status_code, not result.ok;
+        for a 422, then by result.error and result.detail):
             200 - applied (including idempotent re-apply)
             404 - verdict_not_found (no record or concurrent delete)
             409 - conflict (existing override differs OR CAS miss)
-            422 - override_not_open, no detail: the outcome in effect is not
-                  open for override (nthlayer-core 4.6.0+; an older core
-                  sends validation_error with no detail) [opensrm-921s];
-                  validation_error or invalid_json, with a detail: the body
-                  was refused (schema failure)
+            422 - not open: result.error is "override_not_open" (nthlayer-core
+                  4.6.0+), or "validation_error" with result.detail None
+                  (an older core) [opensrm-921s]. The outcome in effect is
+                  not open for override.
+                  Body refused: "validation_error" or "invalid_json" with a
+                  result.detail (schema failure, or malformed JSON).
+                  Any other result.error (http_422, or raw body text from a
+                  non-JSON answer) did not come from core's handler: treat
+                  it as unclassified, not as not open.
             0   - connection failed (transport layer; result.error populated)
 
         Does not raise; check result.ok and result.status_code.
