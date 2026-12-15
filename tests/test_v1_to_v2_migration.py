@@ -13,7 +13,10 @@ import yaml
 
 from nthlayer_common.manifest.parser.v1 import parse_srm_v1
 from nthlayer_common.manifest.parser.v2 import parse_opensrm_v2
-from nthlayer_common.manifest.target_validation import TargetConventionWarning
+from nthlayer_common.manifest.target_validation import (
+    JUDGMENT_TARGET_FIELDS,
+    TargetConventionWarning,
+)
 from nthlayer_common.manifest.v1_compat import convert_v1_to_v2
 
 
@@ -113,13 +116,16 @@ class TestConvertShape:
         assert len(v2["spec"]["judgment_slo"]) == 1
         assert len(v2["spec"]["slo"]) == 1
         jslo = v2["spec"]["judgment_slo"][0]
-        assert jslo["spec"]["judgment_type"] == "reversal_rate"
+        # The schema's inline JudgmentSLOItem, owned by the manifest's
+        # service (CORE §5.1; opensrm-a742): no document wrapper, no service.
+        assert set(jslo) == {"judgment_type", "target", "measurement"}
+        assert jslo["judgment_type"] == "reversal_rate"
         # Emitted as a RATIO, like the classical path above it [opensrm-ocvu].
         # This assertion previously pinned 98.5 — the v1 percentage copied
         # verbatim — which is both schema-illegal (v2 types these as Ratio with
         # maximum 1) and read back by the v2 parser as (1 - 98.5) * 100, so the
         # round trip produced -9750.0. A 98.5 SLI floor means 1.5% reversed.
-        assert jslo["spec"]["target"]["maximum_reversal_rate"] == pytest.approx(0.015)
+        assert jslo["target"]["maximum_reversal_rate"] == pytest.approx(0.015)
 
     def test_judgment_target_survives_the_round_trip(self):
         """v1 -> v2 -> parse must return the target the v1 parser gives directly.
@@ -134,9 +140,12 @@ class TestConvertShape:
         direct = parse_srm_v1(doc)
         migrated = parse_opensrm_v2(convert_v1_to_v2(doc), base_dir=None)
 
+        # Keyed by type, not name: migration renames a judgment SLO from the
+        # bare type to {service}-{type} (opensrm-a742); the target must not
+        # move.
         def judgment_targets(manifest):
             return {
-                s.name: s.target for s in manifest.slos if s.judgment_type is not None
+                s.judgment_type: s.target for s in manifest.slos if s.judgment_type is not None
             }
 
         assert judgment_targets(direct) == {"reversal_rate": pytest.approx(98.5)}
@@ -174,10 +183,12 @@ class TestRoundTripThroughV2Parser:
         manifest = parse_opensrm_v2(v2)
         # parse_opensrm_v2 merges classical + judgment into manifest.slos.
         names = [s.name for s in manifest.slos]
-        assert "reversal_rate" in names
+        # An inline v2 judgment SLO is named {service}-{judgment_type}
+        # (Rob, 2026-12-15, opensrm-a742): renamed once, at migration.
+        assert "fraud-detect-reversal_rate" in names
         assert "availability" in names
         # The reversal_rate SLO retains its judgment_type.
-        rr = next(s for s in manifest.slos if s.name == "reversal_rate")
+        rr = next(s for s in manifest.slos if s.name == "fraud-detect-reversal_rate")
         assert rr.judgment_type == "reversal_rate"
 
 
@@ -215,7 +226,12 @@ class TestDemoSpecsRoundTrip:
         assert manifest.tier == v1_data["metadata"]["tier"]
         assert manifest.type == v1_data["spec"]["type"]
         # Every v1 SLO survives in some form (either classical or judgment).
-        v1_slo_names = set((v1_data["spec"].get("slos") or {}).keys())
+        # A judgment SLO is renamed {service}-{type} (opensrm-a742).
+        service = v1_data["metadata"]["name"]
+        v1_slo_names = {
+            f"{service}-{name}" if name in JUDGMENT_TARGET_FIELDS else name
+            for name in (v1_data["spec"].get("slos") or {})
+        }
         v2_slo_names = {s.name for s in manifest.slos}
         assert v1_slo_names <= v2_slo_names, (
             f"Lost SLOs in {filename}: {v1_slo_names - v2_slo_names}"

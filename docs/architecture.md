@@ -392,7 +392,23 @@ a fourth directory walk** — three existed before this was shared
   type); `is_valid_service_type` and `valid_service_types_phrase` are the
   underlying predicate and the shared error wording. Only an `ai-gate` may declare
   `judgment_slo`, matching schema.json's `ServiceManifest.allOf`.
-  OpenSLO `$refs` resolved relative to manifest's directory.
+  `$ref`s (`spec.slo` and `spec.judgment_slo`, one rule in
+  `parser/_refs.py`, opensrm-a742): a relative path from the manifest's
+  directory, which may use `../` but must resolve inside the load root
+  (default: the manifest's directory; `load_manifest(..., ref_root=)` widens
+  it). Absolute paths and URIs are refused.
+- `spec.judgment_slo` items (CORE §5.1, opensrm-a742): an inline
+  JudgmentSLOSpec, named `{service}-{judgment_type}`; or a `$ref` to a
+  standalone `kind: JudgmentSLO` document, which must declare
+  `spec.service` and keeps its `metadata.name`. Either way the judgment SLO
+  belongs to the manifest's service: a `service` that is set must equal
+  `spec.service.name` exactly, else the load is refused. A manifest
+  declares each judgment type once. The embedded `kind: JudgmentSLO`
+  document (the pre-a742 form) still loads, with an
+  `EmbeddedJudgmentSLOWarning` (a `FutureWarning`, so Python shows it by
+  default) naming the file, attributed to the caller outside the package;
+  opensrm-wb6v refuses it in a later major.
+  `convert_v1_to_v2` emits the inline form.
 - Judgment thresholds (decision 3c, opensrm-l33e): segments, stability,
   calibration, audit_backlog and feedback_latency are error magnitudes, not
   SLOs. They parse to `JudgmentThreshold` (`models.py`; its own

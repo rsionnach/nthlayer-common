@@ -14,9 +14,8 @@ import math
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from nthlayer_common.manifest.models import SLODefinition
+from nthlayer_common.manifest.parser._refs import load_ref
 from nthlayer_common.manifest.parser._shapes import (
     require_iterable,
     require_mapping,
@@ -53,12 +52,15 @@ def _first(value: Any, what: str) -> Any:
 def parse_openslo_slos(
     slo_list: list[Any],
     base_dir: Path | None = None,
+    ref_root: Path | None = None,
 ) -> list[SLODefinition]:
     """Parse a list of OpenSLO v1 SLO entries (inline or $ref).
 
     Args:
         slo_list: list from v2 manifest's spec.slo block
         base_dir: directory for resolving $ref paths
+        ref_root: directory every $ref must resolve inside; None means
+            base_dir (manifest/parser/_refs.py has the rule)
 
     Returns:
         list of SLODefinition instances
@@ -69,38 +71,10 @@ def parse_openslo_slos(
         if not isinstance(entry, dict):
             raise OpenSLOParseError(f"Expected dict in slo list, got {type(entry).__name__}")
 
-        # $ref resolution
         if "$ref" in entry:
-            ref_path = require_string(entry["$ref"], "$ref", OpenSLOParseError)
-            if base_dir is None:
-                raise OpenSLOParseError(
-                    f"Cannot resolve $ref '{ref_path}' — no base directory"
-                )
-
-            resolved_path = (base_dir / ref_path).resolve()
-            if not resolved_path.is_relative_to(base_dir.resolve()):
-                raise OpenSLOParseError(
-                    f"$ref '{ref_path}' resolves outside manifest directory"
-                )
-            if not resolved_path.exists():
-                raise OpenSLOParseError(
-                    f"$ref '{ref_path}' not found at {resolved_path}"
-                )
-
-            try:
-                with open(resolved_path) as f:
-                    entry = yaml.safe_load(f)
-            except yaml.YAMLError as e:
-                raise OpenSLOParseError(
-                    f"Invalid YAML in $ref '{ref_path}': {e}"
-                ) from e
-
-            if not isinstance(entry, dict):
-                raise OpenSLOParseError(
-                    f"$ref '{ref_path}' is not a YAML object"
-                )
-
-            slo_def = _parse_openslo_document(entry)
+            ref_path = entry["$ref"]
+            document = load_ref(ref_path, base_dir, ref_root, OpenSLOParseError)
+            slo_def = _parse_openslo_document(document)
             slo_def.source_ref = ref_path
             results.append(slo_def)
         else:

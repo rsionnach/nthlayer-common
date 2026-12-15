@@ -128,6 +128,7 @@ def load_manifest(
     environment: str | None = None,
     format: Literal["auto", "srm_v1", "opensrm_v2", "legacy"] | None = "auto",
     suppress_deprecation_warning: bool = False,
+    ref_root: str | Path | None = None,
 ) -> ReliabilityManifest:
     """Load a reliability manifest from a YAML file.
 
@@ -163,8 +164,22 @@ def load_manifest(
     ``indicator.threshold_ms``, else the plural ``indicators[].threshold_ms``
     (opensrm-wo62.4.24), else ``threshold_ms``, else ``latency_threshold``), and legacy caches and queues carry their declared
     ``type`` in ``Dependency.database_type`` (opensrm-wo62.4.7).
+
+    ``ref_root`` (v2 only) is the directory every ``$ref`` in ``spec.slo``
+    and ``spec.judgment_slo`` must resolve inside. A ``$ref`` is a relative
+    path from the manifest's directory and may use ``../``; by default it
+    must stay inside that directory, and a wider ``ref_root`` lets it reach
+    siblings (parser/_refs.py, opensrm-a742). It must contain the manifest,
+    else ``ValueError``.
     """
     path = Path(file_path)
+    root = None if ref_root is None else Path(ref_root)
+    # path.parent, resolved: the directory $refs resolve from (a symlinked
+    # manifest's refs resolve beside the link, not its target).
+    if root is not None and not path.parent.resolve().is_relative_to(root.resolve()):
+        raise ValueError(
+            f"ref_root {root} does not contain the manifest {file_path}"
+        )
 
     if not path.exists():
         raise FileNotFoundError(f"Manifest file not found: {file_path}")
@@ -220,7 +235,9 @@ def load_manifest(
     elif use_format == SourceFormat.OPENSRM_V2:
         try:
             data = resolve_v2_template(data, path.parent)
-            manifest = parse_opensrm_v2(data, source_file=str(path), base_dir=path.parent)
+            manifest = parse_opensrm_v2(
+                data, source_file=str(path), base_dir=path.parent, ref_root=root
+            )
         except (OpenSRMV2ParseError, ValueError) as e:
             raise ManifestLoadError(str(e)) from e
         except RecursionError as e:

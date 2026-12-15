@@ -750,5 +750,5 @@ def test_migration_accepts_the_full_percentage_range(good):
         warnings.simplefilter("ignore", TargetConventionWarning)
         v2 = convert_v1_to_v2(doc)
 
-    emitted = v2["spec"]["judgment_slo"][0]["spec"]["target"]
+    emitted = v2["spec"]["judgment_slo"][0]["target"]
     assert emitted["maximum_reversal_rate"] == pytest.approx(1.0 - good / 100.0)

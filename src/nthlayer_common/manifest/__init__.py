@@ -115,7 +115,11 @@ from nthlayer_common.manifest.parser.loader import (
     load_manifest,
 )
 from nthlayer_common.manifest.parser.v1 import OpenSRMParseError
-from nthlayer_common.manifest.parser.v2 import OpenSRMV2ParseError, threshold_from_v2_entry
+from nthlayer_common.manifest.parser.v2 import (
+    EmbeddedJudgmentSLOWarning,
+    OpenSRMV2ParseError,
+    threshold_from_v2_entry,
+)
 from nthlayer_common.manifest.scan import (
     MANIFEST_SUFFIXES,
     ManifestCollisionWarning,
@@ -142,6 +146,7 @@ __all__ = [
     "extract_declared_dependencies",
     "ManifestLoadError",
     "LegacyFormatWarning",
+    "EmbeddedJudgmentSLOWarning",
     "OpenSLOParseError",
     "OpenSRMParseError",
     "OpenSRMV2ParseError",
