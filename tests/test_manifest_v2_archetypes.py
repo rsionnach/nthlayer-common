@@ -469,6 +469,71 @@ def test_full_example_loads_with_its_refd_openslo_document():
     assert [s.name for s in classical] == ["payment-availability", "payment-latency-p99"]
 
 
+def _openslo_refs() -> list[tuple[Path, str, str]]:
+    """Every spec.slo $ref in the v2 examples, as (manifest, ref, owner).
+
+    The owner is the manifest's spec.service.name; a template has none, so
+    its refs belong to the service of each example that extends it
+    (template:<namespace>/<metadata.name>, AUTHORING §4.8).
+    """
+    documents = {
+        path: yaml.safe_load(path.read_text())
+        for path in sorted(REF_ROOT.glob("*.yaml")) + sorted(EXAMPLES_DIR.glob("*.yaml"))
+    }
+    refs = []
+    for path, document in documents.items():
+        spec = document.get("spec") or {}
+        items = [i for i in spec.get("slo") or [] if isinstance(i, dict) and "$ref" in i]
+        if not items:
+            continue
+        if document["kind"] == "ServiceManifestTemplate":
+            meta = document["metadata"]
+            name = f"template:{meta['namespace']}/{meta['name']}"
+            owners = [
+                d["spec"]["service"]["name"]
+                for d in documents.values()
+                if ((d.get("spec") or {}).get("template") or {}).get("extends") == name
+            ]
+        else:
+            owners = [spec["service"]["name"]]
+        refs += [(path, item["$ref"], owner) for item in items for owner in owners]
+    return refs
+
+
+_OPENSLO_REFS = _openslo_refs()
+# opensrm-b0uy added a document for each of these; the template's is only
+# reachable through the example that extends it.
+assert {Path(ref).name for _, ref, _ in _OPENSLO_REFS} == {
+    "payment-availability.yaml",
+    "baseline-availability.yaml",
+    "checkout-latency-p99.yaml",
+}, _OPENSLO_REFS
+
+
+@pytest.mark.parametrize(
+    ("manifest", "ref", "owner"), _OPENSLO_REFS, ids=lambda v: getattr(v, "name", str(v))
+)
+def test_refd_openslo_documents_belong_to_their_service_and_say_what_they_promise(
+    manifest: Path, ref: str, owner: str
+):
+    """Each spec.slo $ref names an OpenSLO v1 SLO (CORE §4.3) owned by the
+    service that lists it, with an indicator to measure, and a target that
+    is the Ratio its displayName states (OpenSLO v1: objectives[].target is
+    a ratio in (0, 1])."""
+    from nthlayer_common.manifest.openslo.parser import parse_openslo_slos
+
+    (slo,) = parse_openslo_slos([{"$ref": ref}], base_dir=manifest.parent, ref_root=REF_ROOT)
+    document = yaml.safe_load((manifest.parent / ref).read_text())
+
+    # The examples name each document's file after its SLO.
+    assert slo.name == Path(ref).stem
+    assert document["spec"]["service"] == owner
+    assert slo.good_query and slo.total_query
+    (objective,) = document["spec"]["objectives"]
+    stated = float(objective["displayName"].split("%", 1)[0])
+    assert slo.target == pytest.approx(stated)
+
+
 def test_full_example_judgment_slos_load():
     manifest = load_manifest(FULL_EXAMPLE, ref_root=REF_ROOT)
 
