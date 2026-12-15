@@ -610,11 +610,13 @@ def _parse_judgment_items(
     Every form belongs to the manifest's service: a ``service`` that is set
     must equal *service_name* exactly. The schema cannot compare the two, so
     this is the check §5.1 asks implementations for. A manifest declares
-    each judgment type once (Rob, 2026-12-15), which is what keeps the inline
-    names unique.
+    each judgment type once (Rob, 2026-12-15), which keeps the inline names
+    unique among themselves; a document's metadata.name could still match
+    one, so names are checked for repeats as well.
     """
     slos: list[SLODefinition] = []
     first_index: dict[str, int] = {}
+    first_name: dict[str, int] = {}
     for index, item in enumerate(items):
         where = f"spec.judgment_slo[{index}]"
         # Guard the ELEMENTS too, not just the list. `judgment_slo: [null]`
@@ -624,9 +626,19 @@ def _parse_judgment_items(
             raise OpenSRMV2ParseError(
                 f"{where} must be a mapping, got {type(item).__name__}."
             )
+        document_keys = sorted(str(k) for k in item.keys() & _JUDGMENT_DOCUMENT_KEYS)
         if "$ref" in item:
             slo = _parse_judgment_ref(index, item, service_name, base_dir, ref_root)
-        elif item.keys() & _JUDGMENT_DOCUMENT_KEYS:
+        elif document_keys and "judgment_type" in item:
+            # Neither form: an inline spec carries judgment_type at the top,
+            # a document carries it under spec.
+            raise OpenSRMV2ParseError(
+                f"{where} has judgment_type, as an inline item does, and "
+                f"{', '.join(document_keys)}, as a JudgmentSLO document does. "
+                f"List the spec inline without {', '.join(document_keys)}, or "
+                f"$ref a standalone document (CORE §5.1)."
+            )
+        elif document_keys:
             _reject_pre_3c_placement(index, item)
             warnings.warn(
                 f"{where} is an embedded `kind: JudgmentSLO` document, which "
@@ -651,6 +663,17 @@ def _parse_judgment_items(
                 f"A manifest declares each judgment type once."
             )
         first_index[judgment_type] = index
+        # Only a string name can match an inline one; a document's other
+        # names (which loaded before a742) may be unhashable.
+        if isinstance(slo.name, str) and slo.name in first_name:
+            raise OpenSRMV2ParseError(
+                f"{where} is named '{slo.name}', as is "
+                f"spec.judgment_slo[{first_name[slo.name]}]. Rename the "
+                f"standalone document (an inline item is named "
+                f"'{service_name}-<judgment_type>')."
+            )
+        if isinstance(slo.name, str):
+            first_name[slo.name] = index
         slos.append(slo)
     return slos
 

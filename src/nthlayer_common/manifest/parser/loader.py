@@ -174,7 +174,9 @@ def load_manifest(
     """
     path = Path(file_path)
     root = None if ref_root is None else Path(ref_root)
-    if root is not None and not path.resolve().parent.is_relative_to(root.resolve()):
+    # path.parent, resolved: the directory $refs resolve from (a symlinked
+    # manifest's refs resolve beside the link, not its target).
+    if root is not None and not path.parent.resolve().is_relative_to(root.resolve()):
         raise ValueError(
             f"ref_root {root} does not contain the manifest {file_path}"
         )

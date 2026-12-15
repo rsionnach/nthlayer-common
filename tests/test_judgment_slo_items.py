@@ -379,3 +379,94 @@ def test_a_template_item_without_service_belongs_to_the_extending_manifest(tmp_p
     assert [s.name for s in manifest.get_judgment_slos()] == [
         f"{OWNER}-{t}" for t in judgment_types
     ]
+
+
+# --- refusals a $ref target can trigger (R5 provenance, opensrm-a742) ---------
+
+
+def test_a_ref_naming_a_directory_is_refused(tmp_path):
+    (tmp_path / "services" / "judgment-slos").mkdir(parents=True)
+
+    with pytest.raises(ManifestLoadError, match="not found"):
+        load_manifest(_ref_manifest(tmp_path, OWNER, "./judgment-slos"))
+
+
+@pytest.mark.parametrize(
+    ("content", "refusal"),
+    [
+        ("- judgment_type: reversal_rate\n", "is not a YAML object"),  # a list
+        ("judgment_type: [unclosed\n", "Invalid YAML"),
+    ],
+)
+def test_a_ref_to_a_document_that_is_not_a_yaml_mapping_is_refused(tmp_path, content, refusal):
+    (tmp_path / "services").mkdir()
+    (tmp_path / "services" / "doc.yaml").write_text(content)
+
+    with pytest.raises(ManifestLoadError, match=refusal):
+        load_manifest(_ref_manifest(tmp_path, OWNER, "./doc.yaml"))
+
+
+def test_a_refd_document_with_a_pre_3c_placement_gets_the_fix_it_error(tmp_path):
+    """Decision 3c moved audit_backlog_maximum_age out of audit_sampling's
+    target (CORE §5.5; schema.json still declares the position in order to
+    refuse it). The spec's 03 document with that bound added, reached by
+    $ref, is refused with the same fix-it as an inline item."""
+    source = JUDGMENT_DOCS / "03-audit-sampling.yaml"
+    document = yaml.safe_load(source.read_text())
+    document["spec"]["target"]["audit_backlog_maximum_age"] = "24h"
+    _write(tmp_path / "services", document, source.name)
+
+    with pytest.raises(ManifestLoadError, match="audit_backlog_maximum_age left audit_sampling"):
+        load_manifest(_ref_manifest(tmp_path, document["spec"]["service"], f"./{source.name}"))
+
+
+def test_parse_opensrm_v2_file_takes_the_same_ref_root():
+    from nthlayer_common.manifest.parser.v2 import OpenSRMV2ParseError, parse_opensrm_v2_file
+
+    with pytest.raises(OpenSRMV2ParseError, match="outside manifest directory"):
+        parse_opensrm_v2_file(AI_GATE)
+    manifest = parse_opensrm_v2_file(AI_GATE, ref_root=SPEC_V2 / "examples")
+    assert [s.judgment_type for s in manifest.get_judgment_slos()] == [
+        "reversal_rate", "high_confidence_failure", "audit_sampling",
+    ]
+
+
+# --- mixed forms and name collisions (R5 edge-cases / correctness MINORs) -----
+
+
+@pytest.mark.parametrize("key", ["metadata", "kind", "apiVersion", "spec"])
+def test_an_inline_item_with_a_document_key_is_refused_naming_both_forms(tmp_path, key):
+    item = _inline("reversal_rate")
+    item[key] = {"name": "x"} if key in ("metadata", "spec") else "JudgmentSLO"
+
+    with pytest.raises(ManifestLoadError, match=f"has judgment_type.*and {key}"):
+        load_manifest(_write(tmp_path, _with_items([item])))
+
+
+def test_a_document_named_like_an_inline_item_is_refused(tmp_path):
+    """The ruling's names are unique among inline items; a $ref'd document's
+    metadata.name is the author's and could match one."""
+    source = JUDGMENT_DOCS / "03-audit-sampling.yaml"
+    document = yaml.safe_load(source.read_text())
+    document["spec"]["service"] = OWNER
+    document["metadata"]["name"] = f"{OWNER}-reversal_rate"
+    _write(tmp_path, document, source.name)
+
+    items = [_inline("reversal_rate"), {"$ref": f"./{source.name}"}]
+    with pytest.raises(ManifestLoadError, match=rf"named '{OWNER}-reversal_rate', as is spec.judgment_slo\[0\]"):
+        load_manifest(_write(tmp_path, _with_items(items)))
+
+
+def test_a_symlinked_manifest_takes_its_own_directory_as_ref_root(tmp_path):
+    """$refs resolve beside the link (path.parent), so the root check reads
+    the same directory."""
+    real = _climbing_layout(tmp_path)  # services/service.yaml, ../judgment-slos/...
+    link_dir = tmp_path / "linked"
+    link_dir.mkdir()
+    (link_dir / "service.yaml").symlink_to(real)
+    _copy_doc(JUDGMENT_DOCS / "03-audit-sampling.yaml", tmp_path / "judgment-slos")
+
+    manifest = load_manifest(link_dir / "service.yaml", ref_root=tmp_path)
+    assert [s.judgment_type for s in manifest.get_judgment_slos()] == ["audit_sampling"]
+    with pytest.raises(ManifestLoadError, match="outside manifest directory"):
+        load_manifest(link_dir / "service.yaml", ref_root=link_dir)
