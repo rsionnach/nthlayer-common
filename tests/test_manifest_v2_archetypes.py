@@ -501,6 +501,7 @@ def _openslo_refs() -> list[tuple[Path, str, str]]:
 
 
 _OPENSLO_REFS = _openslo_refs()
+assert _OPENSLO_REFS, "no spec.slo $ref found in the v2 examples"
 # opensrm-b0uy added a document for each of these; the template's is only
 # reachable through the example that extends it.
 assert {Path(ref).name for _, ref, _ in _OPENSLO_REFS} == {
