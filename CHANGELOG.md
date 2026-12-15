@@ -10,10 +10,6 @@ Apache-2.0.
 ### Features
 
 * parse inline and $ref judgment SLO items, check ownership (opensrm-a742) ([269325b](https://github.com/rsionnach/nthlayer-common/commit/269325bf5c27abd26ed3fd511b6726afb4af0d3b))
-* parse inline and $ref judgment SLO items, check ownership (opensrm-a742) ([a57592e](https://github.com/rsionnach/nthlayer-common/commit/a57592e595a1c6c8f52177e4e4209b1fcdc34823))
-* parse inline and $ref judgment SLO items, check ownership (opensrm-a742) ([dd64a73](https://github.com/rsionnach/nthlayer-common/commit/dd64a73403f7e6043b34f1be5169253cd38da25c))
-* parse inline and $ref judgment SLO items, check ownership (opensrm-a742) ([65a9565](https://github.com/rsionnach/nthlayer-common/commit/65a9565442ee689587e73fcd05a8e403f69d2391))
-* parse inline and $ref judgment SLO items, check ownership (opensrm-a742) ([9be77ad](https://github.com/rsionnach/nthlayer-common/commit/9be77adf68361231542e5c9a4706d5fa52ba8f56))
 
 
 ### Documentation
