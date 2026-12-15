@@ -476,10 +476,7 @@ def _openslo_refs() -> list[tuple[Path, str, str]]:
     its refs belong to the service of each example that extends it
     (template:<namespace>/<metadata.name>, AUTHORING §4.8).
     """
-    documents = {
-        path: yaml.safe_load(path.read_text())
-        for path in sorted(REF_ROOT.glob("*.yaml")) + sorted(EXAMPLES_DIR.glob("*.yaml"))
-    }
+    documents = {path: yaml.safe_load(path.read_text()) for path in sorted(REF_ROOT.rglob("*.yaml"))}
     refs = []
     for path, document in documents.items():
         spec = document.get("spec") or {}
@@ -496,6 +493,8 @@ def _openslo_refs() -> list[tuple[Path, str, str]]:
             ]
         else:
             owners = [spec["service"]["name"]]
+        # A template nobody extends would otherwise drop its refs silently.
+        assert owners, f"{path.name}: no example extends this template, so its $refs have no owner"
         refs += [(path, item["$ref"], owner) for item in items for owner in owners]
     return refs
 
