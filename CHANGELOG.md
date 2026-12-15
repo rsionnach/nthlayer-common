@@ -10,23 +10,11 @@ Apache-2.0.
 ### Bug Fixes
 
 * judgment SLO errors name the item's location and $ref path (opensrm-9qks) ([80ce741](https://github.com/rsionnach/nthlayer-common/commit/80ce74184a9ebdd51d07f7d8f82fbda7f7cfd82e))
-* judgment SLO errors name the item's location and $ref path (opensrm-9qks) ([183529a](https://github.com/rsionnach/nthlayer-common/commit/183529a94372eb1c78cba8c4a57fc07035926b5f))
-* judgment SLO errors name the item's location and $ref path (opensrm-9qks) ([8faf0fd](https://github.com/rsionnach/nthlayer-common/commit/8faf0fd987ea8166050d37e8bccb54f7fadeac22))
-* judgment SLO errors name the item's location and $ref path (opensrm-9qks) ([56d4b5f](https://github.com/rsionnach/nthlayer-common/commit/56d4b5fd1d98242aa8b6cfae011bbe76aaaff34f))
-* judgment SLO errors name the item's location and $ref path (opensrm-9qks) ([9312c42](https://github.com/rsionnach/nthlayer-common/commit/9312c42716a2ba9511b129267be81e67d05eeb6a))
-* judgment SLO errors name the item's location and $ref path (opensrm-9qks) ([205573c](https://github.com/rsionnach/nthlayer-common/commit/205573cf75fa7abf5065989e1765f9b8e4db833f))
-* judgment SLO errors name the item's location and $ref path (opensrm-9qks) ([d35a4d9](https://github.com/rsionnach/nthlayer-common/commit/d35a4d93428173f4eac5788627950f5c05164fe7))
 
 
 ### Documentation
 
 * convert_v1_to_v2 names migrated judgment SLOs {service}-{judgment_type} since 5.22.0 (opensrm-9qks) ([80ce741](https://github.com/rsionnach/nthlayer-common/commit/80ce74184a9ebdd51d07f7d8f82fbda7f7cfd82e))
-* convert_v1_to_v2 names migrated judgment SLOs {service}-{judgment_type} since 5.22.0 (opensrm-9qks) ([183529a](https://github.com/rsionnach/nthlayer-common/commit/183529a94372eb1c78cba8c4a57fc07035926b5f))
-* convert_v1_to_v2 names migrated judgment SLOs {service}-{judgment_type} since 5.22.0 (opensrm-9qks) ([8faf0fd](https://github.com/rsionnach/nthlayer-common/commit/8faf0fd987ea8166050d37e8bccb54f7fadeac22))
-* convert_v1_to_v2 names migrated judgment SLOs {service}-{judgment_type} since 5.22.0 (opensrm-9qks) ([56d4b5f](https://github.com/rsionnach/nthlayer-common/commit/56d4b5fd1d98242aa8b6cfae011bbe76aaaff34f))
-* convert_v1_to_v2 names migrated judgment SLOs {service}-{judgment_type} since 5.22.0 (opensrm-9qks) ([9312c42](https://github.com/rsionnach/nthlayer-common/commit/9312c42716a2ba9511b129267be81e67d05eeb6a))
-* convert_v1_to_v2 names migrated judgment SLOs {service}-{judgment_type} since 5.22.0 (opensrm-9qks) ([205573c](https://github.com/rsionnach/nthlayer-common/commit/205573cf75fa7abf5065989e1765f9b8e4db833f))
-* convert_v1_to_v2 names migrated judgment SLOs {service}-{judgment_type} since 5.22.0 (opensrm-9qks) ([d35a4d9](https://github.com/rsionnach/nthlayer-common/commit/d35a4d93428173f4eac5788627950f5c05164fe7))
 
 ## [5.22.0](https://github.com/rsionnach/nthlayer-common/compare/v5.21.0...v5.22.0) (2026-12-15)
 
