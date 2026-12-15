@@ -39,6 +39,11 @@ from nthlayer_common.manifest.parser.v2 import OpenSRMV2ParseError, parse_opensr
 SPEC_V2_DIR = opensrm_spec_dir() / "spec" / "v2"
 EXAMPLES_DIR = SPEC_V2_DIR / "examples" / "services"
 SCHEMA_PATH = SPEC_V2_DIR / "schema.json"
+# The examples $ref each other across directories (services/ai-gate.yaml
+# names ../judgment-slos/03-audit-sampling.yaml), so they load with the
+# examples tree as the $ref root, not the manifest's own directory
+# (opensrm-a742, parser/_refs.py).
+REF_ROOT = SPEC_V2_DIR / "examples"
 
 
 def _archetype_paths() -> list[Path]:
@@ -92,11 +97,6 @@ def test_archetype_validates_against_schema(spec_path: Path):
 # silently into permanent missing coverage, which is precisely the failure
 # mode that let the original divergence ship.
 _KNOWN_DIVERGENCE = {
-    "ai-gate.yaml": (
-        "opensrm-a742: parser only handles the wrapped `kind: JudgmentSLO` "
-        "document shape, not the schema's flat inline JudgmentSLOItem "
-        "(blocked on opensrm-2027's service-ownership decision)"
-    ),
     "api.yaml": (
         "opensrm-1qy1: $ref './slos/checkout-latency-p99.yaml' names a file "
         "that does not exist in the spec repo"
@@ -157,7 +157,7 @@ def test_archetype_parses_with_declared_type(spec_path: Path):
     document = yaml.safe_load(spec_path.read_text())
     declared = document["spec"]["service"]["type"]
 
-    manifest = load_manifest(spec_path)
+    manifest = load_manifest(spec_path, ref_root=REF_ROOT)
 
     assert manifest.type == declared, (
         f"{spec_path.name}: declared spec.service.type={declared!r} but "
@@ -370,10 +370,10 @@ def _emitted_by_definition() -> dict[str, Any]:
 def _instrumentation_block(path: Path) -> dict[str, Any]:
     """The example's own instrumentation block, unparsed.
 
-    Neither example that declares emitted_by loads end to end today
-    (ai-gate.yaml: opensrm-a742; service-manifest-full.yaml: a missing $ref),
-    so these tests parse the real block with the function under test rather
-    than with load_manifest, or with a shape written for the test.
+    service-manifest-full.yaml does not load end to end (a missing $ref,
+    opensrm-b0uy), so these tests parse the real block with the function
+    under test rather than with load_manifest, or with a shape written for
+    the test.
     """
     return yaml.safe_load(path.read_text())["spec"]["instrumentation"]
 
@@ -430,3 +430,63 @@ def test_unknown_emitter_is_rejected(value: Any):
 
     with pytest.raises(OpenSRMV2ParseError, match="emitted_by"):
         _parse_traces_by_name(block)
+
+
+# --- judgment_slo items: inline, $ref, and ownership (opensrm-a742) ---------
+#
+# CORE §5.1 (opensrm-2027): an item is an inline JudgmentSLOSpec or a $ref to
+# a standalone JudgmentSLO document, and either way belongs to the manifest's
+# service. An inline item is named {service}-{judgment_type} (Rob,
+# 2026-12-15); a $ref'd document keeps its metadata.name. The expected names
+# below follow from those rules and the example files, not from the parser.
+
+FULL_EXAMPLE = REF_ROOT / "service-manifest-full.yaml"
+
+
+def test_ai_gate_example_loads_its_three_judgment_slo_forms():
+    manifest = load_manifest(EXAMPLES_DIR / "ai-gate.yaml", ref_root=REF_ROOT)
+
+    assert [(s.name, s.judgment_type, s.source_ref) for s in manifest.get_judgment_slos()] == [
+        # inline, service set (and equal to the manifest's)
+        ("refund-approver-reversal_rate", "reversal_rate", None),
+        # inline, service omitted
+        ("refund-approver-high_confidence_failure", "high_confidence_failure", None),
+        # $ref to judgment-slos/03-audit-sampling.yaml (metadata.name)
+        ("refund-approver-audit", "audit_sampling", "../judgment-slos/03-audit-sampling.yaml"),
+    ]
+
+
+def test_ai_gate_example_is_refused_without_a_wider_ref_root():
+    """The default root is the manifest's own directory, and the example's
+    ../ $ref leaves it."""
+    from nthlayer_common.manifest import ManifestLoadError
+
+    with pytest.raises(ManifestLoadError, match="outside manifest directory"):
+        load_manifest(EXAMPLES_DIR / "ai-gate.yaml")
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="opensrm-b0uy: $ref './slos/payment-availability.yaml' names a file "
+    "that does not exist in the spec repo",
+)
+def test_full_example_loads():
+    load_manifest(FULL_EXAMPLE, ref_root=REF_ROOT)
+
+
+def test_full_example_judgment_slos_load():
+    """Until opensrm-b0uy lands, the full example's judgment block is loaded
+    without its spec.slo, whose $ref names a missing file."""
+    document = yaml.safe_load(FULL_EXAMPLE.read_text())
+    del document["spec"]["slo"]
+
+    manifest = parse_opensrm_v2(document, base_dir=REF_ROOT)
+
+    assert [(s.name, s.judgment_type, s.source_ref) for s in manifest.get_judgment_slos()] == [
+        ("payment-service-reversal_rate", "reversal_rate", None),
+        (
+            "payment-service-hcf",
+            "high_confidence_failure",
+            "./judgment-slos/02-high-confidence-failure.yaml",
+        ),
+    ]

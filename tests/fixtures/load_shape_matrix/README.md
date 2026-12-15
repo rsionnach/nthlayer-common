@@ -49,9 +49,17 @@ A new document, position or wrong value adds cells. Give the new cells
 their answer the same way, from `adaa35b`. Do not regenerate the file from
 the current parsers: it would then agree with whatever they do.
 
-One departure is deliberate and lives in the test, not in this file
-(opensrm-f0co): a v2 contract's `promise.availability` and a dependency's
+Two departures are deliberate and live in the test, not in this file.
+The first (opensrm-f0co): a v2 contract's `promise.availability` and a dependency's
 `expected_availability` must be the schema's Ratio, a number from 0 to 1.
 On `adaa35b` the parser stored anything written there, so 168 cells that
 put a value that is no Ratio at one of eight such positions loaded and are
 now refused. The baseline still records what `adaa35b` did.
+
+The second (opensrm-a742): CORE §5.1 makes a judgment SLO listed in a
+manifest belong to the manifest's service, so the parser refuses one that
+names another. The test sets each JudgmentSLO snapshot's `spec.service` to
+the ai-gate document's service (the snapshots predate the rule and name
+others). A wrong value at one of those five positions, or a truthy one at
+the ai-gate's `spec.service.name`, loaded on `adaa35b` and is now refused:
+130 cells.

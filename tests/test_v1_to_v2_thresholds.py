@@ -49,7 +49,7 @@ def test_rate_types_still_route_to_judgment_slo():
         **SRM_V1["spec"]["slos"], "reversal_rate": {"target": 98.5, "window": "30d"},
     }}}
     v2 = convert_v1_to_v2(doc)
-    assert [e["spec"]["judgment_type"] for e in v2["spec"]["judgment_slo"]] == ["reversal_rate"]
+    assert [e["judgment_type"] for e in v2["spec"]["judgment_slo"]] == ["reversal_rate"]
     assert len(v2["spec"]["judgment_threshold"]) == 2
 
 

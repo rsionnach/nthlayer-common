@@ -278,7 +278,7 @@ def convert_v1_to_v2(v1_data: dict[str, Any]) -> dict[str, Any]:
         # normalised, not skipped.)
         slo_names = ", ".join(
             sorted(
-                [js["spec"]["judgment_type"] for js in judgment_slos]
+                [js["judgment_type"] for js in judgment_slos]
                 + [th["type"] for th in judgment_thresholds]
             )
         )
@@ -447,12 +447,13 @@ def _v1_slo_to_judgment(
     if window:
         spec_block["measurement"] = {"window": window}
 
-    return {
-        # Bare slo_name preserves identity through the v2 parser
-        # (judgment_slo metadata.name → SLODefinition.name).
-        "metadata": {"name": slo_name},
-        "spec": spec_block,
-    }
+    # The schema's inline JudgmentSLOItem (CORE §5.1), with no `service`: it
+    # belongs to the manifest's. The v2 parser names it
+    # `{service}-{judgment_type}`, so a migrated judgment SLO is renamed from
+    # the bare type once, at migration (Rob, 2026-12-15, opensrm-a742). This
+    # used to emit the embedded `metadata`/`spec` document to keep the bare
+    # name, a form the schema refuses and the parser now deprecates.
+    return spec_block
 
 
 def _convert_v1_dependency(v1_dep: dict[str, Any]) -> dict[str, Any]:

@@ -22,8 +22,8 @@ here are the LIVE shipped spec files, not copies, following the convention
 test_manifest_v2_archetypes.py sets out: a copy could co-evolve with a parser
 bug, and these cannot.
 
-The fragments are JudgmentSLO documents rather than whole manifests, so they
-are spliced into a minimal valid ServiceManifest envelope. The envelope is
+The fragments are JudgmentSLO documents rather than whole manifests, so their
+specs are spliced into a minimal valid ServiceManifest envelope. The envelope is
 scaffolding; every number asserted below comes from the spec file.
 """
 from __future__ import annotations
@@ -61,17 +61,20 @@ EXPECTED_FLOORS: dict[str, float] = {
 
 
 def _envelope(judgment_spec: dict[str, Any]) -> dict[str, Any]:
-    """A minimal valid v2 ServiceManifest carrying one judgment SLO."""
+    """A minimal valid v2 ServiceManifest carrying one judgment SLO.
+
+    The spec is listed inline, the schema's JudgmentSLOItem form, under the
+    service the example document names: CORE §5.1 makes a judgment SLO in a
+    manifest belong to the manifest's service (opensrm-2027, a742).
+    """
     return {
         "apiVersion": "opensrm.nthlayer.io/v2",
         "kind": "ServiceManifest",
         "metadata": {"name": "svc", "labels": {"tier": "critical"}},
         "spec": {
             "owner": {"group": "group:default/t"},
-            "service": {"name": "svc", "type": "ai-gate"},
-            "judgment_slo": [
-                {"metadata": {"name": "from-spec"}, "spec": judgment_spec}
-            ],
+            "service": {"name": judgment_spec["service"], "type": "ai-gate"},
+            "judgment_slo": [judgment_spec],
         },
     }
 

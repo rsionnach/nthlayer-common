@@ -37,8 +37,9 @@ that ends in it is a position whose check is missing.
 The second half pins that nothing which loaded before this contract stopped
 loading, and nothing that failed started to load:
 ``fixtures/load_shape_matrix/loaded_before.json`` lists the cells that
-loaded on the commit before the fix. One later departure is listed beside
-that test: v2 availability ratios (opensrm-f0co).
+loaded on the commit before the fix. Two later departures are listed beside
+that test: v2 availability ratios (opensrm-f0co) and judgment SLO
+ownership (opensrm-a742).
 
 Cells are fed to the loader in place of what ``yaml.safe_load`` returns for
 the file (writing 40,000 YAML files takes minutes).
@@ -226,6 +227,10 @@ def _judgment_slos() -> list[dict[str, Any]]:
     for path, action in zip(sorted((V2_EXAMPLES / "judgment-slos").glob("*.yaml")), actions, strict=True):
         document = _read(path)
         document["spec"]["breach_actions"] = [action]
+        # CORE §5.1 (opensrm-2027): a judgment SLO in a manifest belongs to
+        # the manifest's service, and the parser refuses one naming another
+        # (a742). The snapshots predate that and name other services.
+        document["spec"]["service"] = "refund-approver"
         documents.append(document)
     return documents
 
@@ -978,7 +983,19 @@ def test_what_loaded_before_still_loads_and_nothing_else_does(work):
     # Each of them did load before: the departure is real, not vacuous.
     assert refused_since_f0co <= loaded_before
 
-    assert sorted(loaded_before - loads_now) == sorted(refused_since_f0co)
+    # opensrm-a742: CORE §5.1 makes a judgment SLO in a manifest belong to
+    # the manifest's service, compared as exact strings. A wrong value at a
+    # judgment SLO's spec.service, or at the manifest's spec.service.name,
+    # now refuses the ai-gate. A falsy name is not a departure: the parser
+    # falls back to metadata.name, which is the same service.
+    judgment_services = [f"v2-ai-gate:spec.judgment_slo.{i}.spec.service" for i in range(5)]
+    refused_since_a742 = {
+        f"{position}={kind}" for position in judgment_services for kind in WRONG_VALUES
+    } | {f"v2-ai-gate:spec.service.name={kind}" for kind, value in WRONG_VALUES.items() if value}
+    assert len(refused_since_a742) == 5 * 23 + 15
+    assert refused_since_a742 <= loaded_before
+
+    assert sorted(loaded_before - loads_now) == sorted(refused_since_f0co | refused_since_a742)
     assert sorted(loads_now - loaded_before) == []
 
 

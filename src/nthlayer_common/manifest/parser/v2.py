@@ -8,6 +8,7 @@ Template inheritance resolved at parse time.
 
 from __future__ import annotations
 
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -57,6 +58,7 @@ from nthlayer_common.manifest.openslo.parser import (
     OpenSLOParseError,
     parse_openslo_slos,
 )
+from nthlayer_common.manifest.parser._refs import load_ref
 from nthlayer_common.manifest.parser._shapes import (
     require_entries,
     require_float,
@@ -169,13 +171,17 @@ def parse_opensrm_v2(
     data: dict[str, Any],
     source_file: str | None = None,
     base_dir: Path | None = None,
+    ref_root: Path | None = None,
 ) -> ReliabilityManifest:
     """Parse opensrm.nthlayer.io/v2 format data into a ReliabilityManifest.
 
     Args:
         data: Parsed YAML data
         source_file: Original file path for provenance
-        base_dir: Directory for resolving $ref paths in OpenSLO documents
+        base_dir: Directory for resolving $ref paths (spec.slo and
+            spec.judgment_slo)
+        ref_root: Directory every $ref must resolve inside; None means
+            base_dir (parser/_refs.py has the rule)
     """
     if not is_opensrm_v2_format(data):
         raise OpenSRMV2ParseError(
@@ -277,7 +283,7 @@ def parse_opensrm_v2(
     slo_block = spec.get("slo", [])
     if slo_block:
         try:
-            slos.extend(parse_openslo_slos(slo_block, base_dir=base_dir))
+            slos.extend(parse_openslo_slos(slo_block, base_dir=base_dir, ref_root=ref_root))
         except OpenSLOParseError as e:
             raise OpenSRMV2ParseError(f"Error parsing OpenSLO documents: {e}") from e
 
@@ -293,18 +299,7 @@ def parse_opensrm_v2(
             f"spec.judgment_slo must be a list, got "
             f"{type(judgment_slos).__name__}."
         )
-    for index, js_data in enumerate(judgment_slos):
-        # Guard the ELEMENTS too, not just the list. `judgment_slo: [null]`
-        # reached _parse_judgment_slo's `.get` and leaked AttributeError,
-        # escaping the loader's (OpenSRMV2ParseError, ValueError) — the same
-        # leak the list-level guard above was added to close.
-        if not isinstance(js_data, dict):
-            raise OpenSRMV2ParseError(
-                f"spec.judgment_slo[{index}] must be a mapping, got "
-                f"{type(js_data).__name__}."
-            )
-        _reject_pre_3c_placement(index, js_data)
-        slos.append(_parse_judgment_slo(js_data))
+    slos.extend(_parse_judgment_items(judgment_slos, service_name, base_dir, ref_root))
 
     # Parse judgment thresholds (§5.5) - bounds on error magnitudes, decision
     # 3c. Same list/element guards as judgment_slo above, for the same reason.
@@ -368,11 +363,13 @@ def parse_opensrm_v2(
 
 def parse_opensrm_v2_file(
     file_path: str | Path,
+    ref_root: str | Path | None = None,
 ) -> ReliabilityManifest:
     """Parse an opensrm.nthlayer.io/v2 manifest file.
 
-    Template $ref and OpenSLO $ref are resolved relative to the file's
-    directory.
+    Templates and $refs (OpenSLO and JudgmentSLO) are resolved relative to
+    the file's directory; a $ref must resolve inside *ref_root*, which
+    defaults to that directory (parser/_refs.py).
     """
     path = Path(file_path)
 
@@ -391,7 +388,12 @@ def parse_opensrm_v2_file(
     # Resolve template before parsing
     data = resolve_v2_template(data, path.parent)
 
-    return parse_opensrm_v2(data, source_file=str(path), base_dir=path.parent)
+    return parse_opensrm_v2(
+        data,
+        source_file=str(path),
+        base_dir=path.parent,
+        ref_root=None if ref_root is None else Path(ref_root),
+    )
 
 
 # =============================================================================
@@ -513,7 +515,7 @@ def _reject_pre_3c_placement(index: int, js_data: dict[str, Any]) -> None:
 
     Raises only OpenSRMV2ParseError; any other odd shape (a non-string
     judgment_type, a scalar target or spec) falls through to
-    _parse_judgment_slo, which reports it.
+    the judgment SLO builders, which report it.
     """
     body = js_data.get("spec") if isinstance(js_data.get("spec"), dict) else js_data
     judgment_type = body.get("judgment_type")
@@ -583,33 +585,203 @@ def _reject_pre_3c_placement(index: int, js_data: dict[str, Any]) -> None:
         )
 
 
-def _parse_judgment_slo(data: dict[str, Any]) -> SLODefinition:
-    """Parse a v2 judgment SLO entry into SLODefinition.
+_JUDGMENT_DOCUMENT_KEYS = frozenset({"apiVersion", "kind", "metadata", "spec"})
+_JUDGMENT_API_VERSION = "opensrm.nthlayer.io/v2"
 
-    Handles the five standard types from §5.2.
+
+def _parse_judgment_items(
+    items: list[Any],
+    service_name: str,
+    base_dir: Path | None,
+    ref_root: Path | None,
+) -> list[SLODefinition]:
+    """Parse spec.judgment_slo (CORE §5.1, opensrm-a742).
+
+    An item is one of:
+
+    - an inline JudgmentSLOSpec (the schema's form): named
+      ``{service}-{judgment_type}``, its ``service`` optional;
+    - ``{$ref: path}`` to a standalone ``kind: JudgmentSLO`` document, which
+      must declare ``spec.service`` and keeps its ``metadata.name``;
+    - an embedded ``kind: JudgmentSLO`` document, the only form this parser
+      read before a742. The schema refuses it; it still loads, with a
+      DeprecationWarning, until a later major (Rob, 2026-12-15).
+
+    Every form belongs to the manifest's service: a ``service`` that is set
+    must equal *service_name* exactly. The schema cannot compare the two, so
+    this is the check §5.1 asks implementations for. A manifest declares
+    each judgment type once (Rob, 2026-12-15), which is what keeps the inline
+    names unique.
     """
+    slos: list[SLODefinition] = []
+    first_index: dict[str, int] = {}
+    for index, item in enumerate(items):
+        where = f"spec.judgment_slo[{index}]"
+        # Guard the ELEMENTS too, not just the list. `judgment_slo: [null]`
+        # used to reach a `.get` and leak AttributeError, escaping the
+        # loader's (OpenSRMV2ParseError, ValueError).
+        if not isinstance(item, dict):
+            raise OpenSRMV2ParseError(
+                f"{where} must be a mapping, got {type(item).__name__}."
+            )
+        if "$ref" in item:
+            slo = _parse_judgment_ref(index, item, service_name, base_dir, ref_root)
+        elif item.keys() & _JUDGMENT_DOCUMENT_KEYS:
+            _reject_pre_3c_placement(index, item)
+            warnings.warn(
+                f"{where} is an embedded `kind: JudgmentSLO` document, which "
+                f"OpenSRM v2 does not allow (CORE §5.1): list the judgment SLO "
+                f"inline (the document's spec: block, as the item itself) or "
+                f"move the document to its own file and $ref it. Inline, its "
+                f"name becomes '{service_name}-<judgment_type>'. A later "
+                f"nthlayer-common major will refuse this form.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            slo = _judgment_slo_from_document(item, service_name, where, service_required=False)
+        else:
+            _reject_pre_3c_placement(index, item)
+            slo = _judgment_slo_from_inline(item, service_name, where)
+
+        judgment_type = slo.judgment_type or ""
+        if judgment_type in first_index:
+            raise OpenSRMV2ParseError(
+                f"{where} repeats judgment_type '{judgment_type}' "
+                f"(first at spec.judgment_slo[{first_index[judgment_type]}]). "
+                f"A manifest declares each judgment type once."
+            )
+        first_index[judgment_type] = index
+        slos.append(slo)
+    return slos
+
+
+def _parse_judgment_ref(
+    index: int,
+    item: dict[str, Any],
+    service_name: str,
+    base_dir: Path | None,
+    ref_root: Path | None,
+) -> SLODefinition:
+    """A ``{$ref: path}`` item: load the standalone JudgmentSLO document."""
+    where = f"spec.judgment_slo[{index}]"
+    others = sorted(str(k) for k in item if k != "$ref")
+    if others:
+        raise OpenSRMV2ParseError(
+            f"{where}: a $ref item has no other keys, found {', '.join(others)}"
+        )
+    ref = item["$ref"]
+    document, _ = load_ref(ref, base_dir, ref_root, OpenSRMV2ParseError)
+    where = f"{where} ($ref '{ref}')"
+    if (
+        document.get("apiVersion") != _JUDGMENT_API_VERSION
+        or document.get("kind") != "JudgmentSLO"
+    ):
+        raise OpenSRMV2ParseError(
+            f"{where} must name a document with apiVersion "
+            f"{_JUDGMENT_API_VERSION} and kind JudgmentSLO, found "
+            f"apiVersion {document.get('apiVersion')!r}, kind {document.get('kind')!r}"
+        )
+    _reject_pre_3c_placement(index, document)
+    slo = _judgment_slo_from_document(document, service_name, where, service_required=True)
+    slo.source_ref = ref
+    return slo
+
+
+def _check_judgment_owner(
+    js_spec: dict[str, Any],
+    service_name: str,
+    label: str,
+    *,
+    required: bool,
+) -> None:
+    """CORE §5.1: a judgment SLO in a manifest belongs to its service.
+
+    Exact string equality, no case or whitespace folding; an empty string is
+    not an omitted one.
+    """
+    if "service" not in js_spec:
+        if required:
+            raise OpenSRMV2ParseError(
+                f"Judgment SLO {label} must declare spec.service: a standalone "
+                f"JudgmentSLO document names the service it belongs to "
+                f"(CORE §5.1)"
+            )
+        return
+    owner = js_spec["service"]
+    if not isinstance(owner, str) or not owner:
+        raise OpenSRMV2ParseError(
+            f"Judgment SLO {label}: service must be a non-empty string, not "
+            f"{shape(owner) if not isinstance(owner, str) else 'an empty string'}"
+        )
+    if owner != service_name:
+        raise OpenSRMV2ParseError(
+            f"Judgment SLO {label} names service '{owner}', but this manifest "
+            f"is service '{service_name}'. A judgment SLO listed in a manifest "
+            f"belongs to the manifest's service (CORE §5.1)"
+        )
+
+
+def _judgment_slo_from_inline(
+    js_spec: dict[str, Any], service_name: str, where: str
+) -> SLODefinition:
+    """An inline JudgmentSLOSpec item, named ``{service}-{judgment_type}``."""
+    judgment_type = _judgment_type(js_spec, where)
+    _check_judgment_owner(js_spec, service_name, where, required=False)
+    return _build_judgment_slo(
+        f"{service_name}-{judgment_type}", judgment_type, js_spec, description=None
+    )
+
+
+def _judgment_slo_from_document(
+    data: dict[str, Any],
+    service_name: str,
+    where: str,
+    *,
+    service_required: bool,
+) -> SLODefinition:
+    """A ``kind: JudgmentSLO`` document, $ref'd or (deprecated) embedded."""
     js_spec = data.get("spec", {})
     js_metadata = data.get("metadata", {})
     # Mapping guards: a scalar spec/metadata/target otherwise leaked
     # AttributeError on `.get`, escaping every caller's except clause.
     if not isinstance(js_metadata, dict):
-        raise OpenSRMV2ParseError("Judgment SLO metadata must be a mapping")
+        raise OpenSRMV2ParseError(f"Judgment SLO {where}: metadata must be a mapping")
 
     name = js_metadata.get("name")
     if not name:
-        raise OpenSRMV2ParseError("Judgment SLO missing metadata.name")
+        raise OpenSRMV2ParseError(f"Judgment SLO {where} missing metadata.name")
     if not isinstance(js_spec, dict):
         raise OpenSRMV2ParseError(f"Judgment SLO '{name}' spec must be a mapping")
 
+    judgment_type = _judgment_type(js_spec, f"'{name}'")
+    _check_judgment_owner(js_spec, service_name, f"'{name}'", required=service_required)
+    return _build_judgment_slo(
+        name, judgment_type, js_spec, description=js_metadata.get("displayName")
+    )
+
+
+def _judgment_type(js_spec: dict[str, Any], label: str) -> str:
     judgment_type = js_spec.get("judgment_type")
     if not judgment_type:
-        raise OpenSRMV2ParseError(f"Judgment SLO '{name}' missing spec.judgment_type")
+        raise OpenSRMV2ParseError(f"Judgment SLO {label} missing spec.judgment_type")
     if not isinstance(judgment_type, str) or judgment_type not in V2_JUDGMENT_SLO_TYPES:
         raise OpenSRMV2ParseError(
-            f"Unknown judgment_type '{judgment_type}' in '{name}'. "
+            f"Unknown judgment_type '{judgment_type}' in {label}. "
             f"Valid types: {', '.join(sorted(V2_JUDGMENT_SLO_TYPES))}"
         )
+    return judgment_type
 
+
+def _build_judgment_slo(
+    name: str,
+    judgment_type: str,
+    js_spec: dict[str, Any],
+    description: str | None,
+) -> SLODefinition:
+    """The SLODefinition for one judgment SLO, whichever form declared it.
+
+    Handles the five standard types from §5.2.
+    """
     # Extract target value from type-specific target block
     target_data = js_spec.get("target", {})
     if not isinstance(target_data, dict):
@@ -637,7 +809,7 @@ def _parse_judgment_slo(data: dict[str, Any]) -> SLODefinition:
         measurement=measurement,
         breach_actions=breach_actions,
         statistical_requirements=stats,
-        description=js_metadata.get("displayName"),
+        description=description,
     )
 
 
