@@ -408,7 +408,10 @@ a fourth directory walk** — three existed before this was shared
   `EmbeddedJudgmentSLOWarning` (a `FutureWarning`, so Python shows it by
   default) naming the file, attributed to the caller outside the package;
   opensrm-wb6v refuses it in a later major.
-  `convert_v1_to_v2` emits the inline form.
+  `convert_v1_to_v2` emits the inline form, so a migrated judgment SLO is
+  now named `{service}-{judgment_type}` where it was the bare judgment type
+  before 5.22.0. Consumers keyed on the name (generate's goldens and
+  dashboards) see the rename.
 - Judgment thresholds (decision 3c, opensrm-l33e): segments, stability,
   calibration, audit_backlog and feedback_latency are error magnitudes, not
   SLOs. They parse to `JudgmentThreshold` (`models.py`; its own

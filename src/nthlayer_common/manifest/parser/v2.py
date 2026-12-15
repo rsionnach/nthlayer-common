@@ -662,7 +662,7 @@ def _parse_judgment_items(
             )
         document_keys = sorted(str(k) for k in item.keys() & _JUDGMENT_DOCUMENT_KEYS)
         if "$ref" in item:
-            slo = _parse_judgment_ref(index, item, service_name, base_dir, ref_root)
+            slo = _parse_judgment_ref(index, where, item, service_name, base_dir, ref_root)
         elif document_keys and "judgment_type" in item:
             # Neither form: an inline spec carries judgment_type at the top,
             # a document carries it under spec.
@@ -690,7 +690,9 @@ def _parse_judgment_items(
             _reject_pre_3c_placement(index, item)
             slo = _judgment_slo_from_inline(item, service_name, where)
 
-        judgment_type = slo.judgment_type or ""
+        # Every builder sets judgment_type from _judgment_type, a str.
+        judgment_type = slo.judgment_type
+        assert judgment_type is not None
         if judgment_type in first_index_by_type:
             raise OpenSRMV2ParseError(
                 f"{where} repeats judgment_type '{judgment_type}' "
@@ -700,14 +702,14 @@ def _parse_judgment_items(
         first_index_by_type[judgment_type] = index
         # Only a string name can match an inline one; a document's other
         # names (which loaded before a742) may be unhashable.
-        if isinstance(slo.name, str) and slo.name in first_index_by_name:
-            raise OpenSRMV2ParseError(
-                f"{where} is named '{slo.name}', as is "
-                f"spec.judgment_slo[{first_index_by_name[slo.name]}]. Rename the "
-                f"standalone document (an inline item is named "
-                f"'{service_name}-<judgment_type>')."
-            )
         if isinstance(slo.name, str):
+            if slo.name in first_index_by_name:
+                raise OpenSRMV2ParseError(
+                    f"{where} is named '{slo.name}', as is "
+                    f"spec.judgment_slo[{first_index_by_name[slo.name]}]. Change "
+                    f"the JudgmentSLO document's metadata.name (an inline item "
+                    f"is named '{service_name}-<judgment_type>')."
+                )
             first_index_by_name[slo.name] = index
         slos.append(slo)
     return slos
@@ -715,13 +717,13 @@ def _parse_judgment_items(
 
 def _parse_judgment_ref(
     index: int,
+    where: str,
     item: dict[str, Any],
     service_name: str,
     base_dir: Path | None,
     ref_root: Path | None,
 ) -> SLODefinition:
     """A ``{$ref: path}`` item: load the standalone JudgmentSLO document."""
-    where = f"spec.judgment_slo[{index}]"
     others = sorted(str(k) for k in item if k != "$ref")
     if others:
         raise OpenSRMV2ParseError(
@@ -729,18 +731,18 @@ def _parse_judgment_ref(
         )
     ref = item["$ref"]
     document = load_ref(ref, base_dir, ref_root, OpenSRMV2ParseError)
-    where = f"{where} ($ref '{ref}')"
+    ref_where = f"{where} ($ref '{ref}')"
     if (
         document.get("apiVersion") != _JUDGMENT_API_VERSION
         or document.get("kind") != "JudgmentSLO"
     ):
         raise OpenSRMV2ParseError(
-            f"{where} must name a document with apiVersion "
+            f"{ref_where} must name a document with apiVersion "
             f"{_JUDGMENT_API_VERSION} and kind JudgmentSLO, found "
             f"apiVersion {document.get('apiVersion')!r}, kind {document.get('kind')!r}"
         )
     _reject_pre_3c_placement(index, document)
-    slo = _judgment_slo_from_document(document, service_name, where, service_required=True)
+    slo = _judgment_slo_from_document(document, service_name, ref_where, service_required=True)
     slo.source_ref = ref
     return slo
 
@@ -767,9 +769,9 @@ def _check_judgment_owner(
         return
     owner = js_spec["service"]
     if not isinstance(owner, str) or not owner:
+        found = "an empty string" if isinstance(owner, str) else shape(owner)
         raise OpenSRMV2ParseError(
-            f"Judgment SLO {label}: service must be a non-empty string, not "
-            f"{shape(owner) if not isinstance(owner, str) else 'an empty string'}"
+            f"Judgment SLO {label}: service must be a non-empty string, not {found}"
         )
     if owner != service_name:
         raise OpenSRMV2ParseError(
@@ -787,8 +789,9 @@ def _judgment_slo_from_inline(
     """An inline JudgmentSLOSpec item, named ``{service}-{judgment_type}``."""
     judgment_type = _judgment_type(js_spec, where, field="judgment_type")
     _check_judgment_owner(js_spec, service_name, where, required=False)
+    name = f"{service_name}-{judgment_type}"
     return _build_judgment_slo(
-        f"{service_name}-{judgment_type}", judgment_type, js_spec, description=None
+        name, judgment_type, js_spec, label=f"{where} '{name}'", description=None
     )
 
 
@@ -810,13 +813,17 @@ def _judgment_slo_from_document(
     name = js_metadata.get("name")
     if not name:
         raise OpenSRMV2ParseError(f"Judgment SLO {where} missing metadata.name")
+    # From here on, the label names both where the item is and what it is
+    # called, so a $ref'd document's errors keep its path (opensrm-9qks).
+    label = f"{where} '{name}'"
     if not isinstance(js_spec, dict):
-        raise OpenSRMV2ParseError(f"Judgment SLO '{name}' spec must be a mapping")
+        raise OpenSRMV2ParseError(f"Judgment SLO {label} spec must be a mapping")
 
-    judgment_type = _judgment_type(js_spec, f"'{name}'", field="spec.judgment_type")
-    _check_judgment_owner(js_spec, service_name, f"'{name}'", required=service_required)
+    judgment_type = _judgment_type(js_spec, label, field="spec.judgment_type")
+    _check_judgment_owner(js_spec, service_name, label, required=service_required)
     return _build_judgment_slo(
-        name, judgment_type, js_spec, description=js_metadata.get("displayName")
+        name, judgment_type, js_spec, label=label,
+        description=js_metadata.get("displayName"),
     )
 
 
@@ -838,17 +845,20 @@ def _build_judgment_slo(
     name: str,
     judgment_type: str,
     js_spec: dict[str, Any],
+    *,
+    label: str,
     description: str | None,
 ) -> SLODefinition:
     """The SLODefinition for one judgment SLO, whichever form declared it.
 
-    Handles the five standard types from §5.2.
+    Handles the five standard types from §5.2. *label* is the item's
+    location and name, for errors.
     """
     # Extract target value from type-specific target block
     target_data = js_spec.get("target", {})
     if not isinstance(target_data, dict):
-        raise OpenSRMV2ParseError(f"Judgment SLO '{name}' target must be a mapping")
-    target = _extract_judgment_target(judgment_type, target_data, name)
+        raise OpenSRMV2ParseError(f"Judgment SLO {label} target must be a mapping")
+    target = _extract_judgment_target(judgment_type, target_data, label)
 
     # Measurement config
     measurement = _parse_judgment_measurement(judgment_type, js_spec)
@@ -878,7 +888,7 @@ def _build_judgment_slo(
 def _extract_judgment_target(
     judgment_type: str,
     target_data: dict[str, Any],
-    name: str,
+    label: str,
 ) -> float:
     """Extract the target value from a judgment SLO's target block.
 
@@ -893,7 +903,7 @@ def _extract_judgment_target(
     value = target_data.get(field_name)
     if value is None:
         raise OpenSRMV2ParseError(
-            f"Judgment SLO '{name}' missing target.{field_name}"
+            f"Judgment SLO {label} missing target.{field_name}"
         )
 
     # No float() here — judgment_target_percent validates the type itself and
@@ -904,7 +914,7 @@ def _extract_judgment_target(
     try:
         return judgment_target_percent(field_name, value)
     except ValueError as exc:
-        raise OpenSRMV2ParseError(f"Judgment SLO '{name}': {exc}") from exc
+        raise OpenSRMV2ParseError(f"Judgment SLO {label}: {exc}") from exc
 
 
 def _parse_judgment_measurement(
