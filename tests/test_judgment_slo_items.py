@@ -220,8 +220,9 @@ def test_ref_to_a_document_that_is_not_a_judgment_slo_is_refused(tmp_path):
     """An OpenSLO document is a $ref target too, but not here."""
     _write(tmp_path / "services", yaml.safe_load(AI_GATE.read_text()), "other.yaml")
 
-    with pytest.raises(ManifestLoadError, match="kind JudgmentSLO"):
+    with pytest.raises(ManifestLoadError, match="kind JudgmentSLO") as caught:
         load_manifest(_ref_manifest(tmp_path, OWNER, "./other.yaml"))
+    assert "spec.judgment_slo[0] ($ref './other.yaml')" in str(caught.value)
 
 
 def _ref_to_edited_doc(tmp_path: Path, edit) -> Path:
@@ -237,8 +238,9 @@ def test_ref_to_a_document_of_another_api_version_is_refused(tmp_path):
     """schema.json JudgmentSLODocument: apiVersion const opensrm.nthlayer.io/v2."""
     path = _ref_to_edited_doc(tmp_path, lambda d: d.update(apiVersion="opensrm.nthlayer.io/v1"))
 
-    with pytest.raises(ManifestLoadError, match="kind JudgmentSLO"):
+    with pytest.raises(ManifestLoadError, match="kind JudgmentSLO") as caught:
         load_manifest(path)
+    assert "spec.judgment_slo[0] ($ref './edited.yaml')" in str(caught.value)
 
 
 def test_a_document_without_judgment_type_names_the_spec_field(tmp_path):
@@ -272,12 +274,17 @@ def _drop_target_field(document: dict[str, Any]) -> None:
     [
         (lambda d: d["spec"].update(judgment_type="nonesuch"), "Unknown judgment_type"),
         (lambda d: d["spec"].update(service="someone-else"), "names service"),
-        (lambda d: d["spec"].update(service=""), "non-empty string"),
+        (lambda d: d["spec"].update(service=""), "non-empty string, not an empty string"),
+        (lambda d: d["spec"].update(service=["refund-approver"]), "non-empty string, not a list"),
+        (lambda d: d.update(spec=5), "spec must be a mapping"),
         (_set_target_scalar, "target must be a mapping"),
         (_drop_target_field, "missing target."),
         (lambda d: d["spec"]["target"].update(audit_completion_rate="lots"), "must be a number"),
     ],
-    ids=["type", "owner", "empty-owner", "target-scalar", "target-field", "target-value"],
+    ids=[
+        "type", "owner", "empty-owner", "list-owner", "spec-scalar",
+        "target-scalar", "target-field", "target-value",
+    ],
 )
 def test_errors_in_a_refd_document_keep_its_path_and_name(tmp_path, edit, refusal):
     """Once metadata.name is read, a $ref'd document's errors still say which
