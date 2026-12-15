@@ -96,12 +96,9 @@ def test_archetype_validates_against_schema(spec_path: Path):
 # entry's removal. Never downgrade these to plain skips: a skip rots
 # silently into permanent missing coverage, which is precisely the failure
 # mode that let the original divergence ship.
-_KNOWN_DIVERGENCE = {
-    "api.yaml": (
-        "opensrm-1qy1: $ref './slos/checkout-latency-p99.yaml' names a file "
-        "that does not exist in the spec repo"
-    ),
-}
+# Empty since opensrm-b0uy added the OpenSLO documents api.yaml $refs
+# (opensrm-1qy1). Keep the mechanism for the next divergence.
+_KNOWN_DIVERGENCE: dict[str, str] = {}
 
 
 def _parse_case(path: Path) -> Any:
@@ -370,10 +367,8 @@ def _emitted_by_definition() -> dict[str, Any]:
 def _instrumentation_block(path: Path) -> dict[str, Any]:
     """The example's own instrumentation block, unparsed.
 
-    service-manifest-full.yaml does not load end to end (a missing $ref,
-    opensrm-b0uy), so these tests parse the real block with the function
-    under test rather than with load_manifest, or with a shape written for
-    the test.
+    These tests parse the real block with the function under test, not
+    load_manifest and not a shape written for the test.
     """
     return yaml.safe_load(path.read_text())["spec"]["instrumentation"]
 
@@ -465,22 +460,17 @@ def test_ai_gate_example_is_refused_without_a_wider_ref_root():
         load_manifest(EXAMPLES_DIR / "ai-gate.yaml")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="opensrm-b0uy: $ref './slos/payment-availability.yaml' names a file "
-    "that does not exist in the spec repo",
-)
-def test_full_example_loads():
-    load_manifest(FULL_EXAMPLE, ref_root=REF_ROOT)
+def test_full_example_loads_with_its_refd_openslo_document():
+    """spec.slo $refs ./slos/payment-availability.yaml (opensrm-b0uy) and
+    lists payment-latency-p99 inline."""
+    manifest = load_manifest(FULL_EXAMPLE, ref_root=REF_ROOT)
+
+    classical = [s for s in manifest.slos if s.judgment_type is None]
+    assert [s.name for s in classical] == ["payment-availability", "payment-latency-p99"]
 
 
 def test_full_example_judgment_slos_load():
-    """Until opensrm-b0uy lands, the full example's judgment block is loaded
-    without its spec.slo, whose $ref names a missing file."""
-    document = yaml.safe_load(FULL_EXAMPLE.read_text())
-    del document["spec"]["slo"]
-
-    manifest = parse_opensrm_v2(document, base_dir=REF_ROOT)
+    manifest = load_manifest(FULL_EXAMPLE, ref_root=REF_ROOT)
 
     assert [(s.name, s.judgment_type, s.source_ref) for s in manifest.get_judgment_slos()] == [
         ("payment-service-reversal_rate", "reversal_rate", None),
