@@ -12,7 +12,8 @@ Every rule here traces to the spec or to a ruling, not to the parser:
   a manifest declares each judgment type once; ``service`` is optional on a
   template's items too; the embedded ``kind: JudgmentSLO`` document (the
   only form this parser read before a742) still loads, with a
-  DeprecationWarning; one ``$ref`` rule for OpenSLO and judgment documents
+  warning (EmbeddedJudgmentSLOWarning, a FutureWarning so that it shows);
+  one ``$ref`` rule for OpenSLO and judgment documents
   (relative, may use ``../``, inside the load root, which defaults to the
   manifest's directory; absolute paths and URIs refused).
 
@@ -33,7 +34,7 @@ import pytest
 import yaml
 from conftest import opensrm_spec_dir
 
-from nthlayer_common.manifest import ManifestLoadError, load_manifest
+from nthlayer_common.manifest import EmbeddedJudgmentSLOWarning, ManifestLoadError, load_manifest
 
 SPEC_V2 = opensrm_spec_dir() / "spec" / "v2"
 AI_GATE = SPEC_V2 / "examples" / "services" / "ai-gate.yaml"
@@ -318,22 +319,54 @@ def _embedded(source: Path, service: str | None) -> dict[str, Any]:
     return document
 
 
-def test_an_embedded_document_loads_with_a_deprecation_warning(tmp_path):
+def test_an_embedded_document_loads_with_a_warning_naming_the_file(tmp_path):
     source = JUDGMENT_DOCS / "01-reversal-rate.yaml"
-    document = _with_items([_embedded(source, OWNER)])
+    path = _write(tmp_path, _with_items([_embedded(source, OWNER)]))
 
-    with pytest.warns(DeprecationWarning, match=r"spec.judgment_slo\[0\] is an embedded"):
-        manifest = load_manifest(_write(tmp_path, document))
+    with pytest.warns(EmbeddedJudgmentSLOWarning) as caught:
+        manifest = load_manifest(path)
 
+    (warning,) = caught.list
+    assert str(warning.message).startswith(f"{path}: spec.judgment_slo[0] is an embedded")
+    # Attributed to the code that loaded the manifest, not a library line.
+    assert warning.filename == __file__
     (slo,) = manifest.get_judgment_slos()
     assert slo.name == yaml.safe_load(source.read_text())["metadata"]["name"]
+
+
+def test_the_embedded_form_warning_shows_under_default_filters(tmp_path):
+    """Python hides a DeprecationWarning outside __main__ by default; the
+    warning exists to reach the people loading manifests, so it must not be
+    one. Run in a fresh interpreter, whose filters are the defaults."""
+    import json
+    import subprocess
+    import sys
+
+    path = _write(tmp_path, _with_items([_embedded(JUDGMENT_DOCS / "01-reversal-rate.yaml", OWNER)]))
+    script = (
+        "import json, sys, warnings\n"
+        "from nthlayer_common.manifest import load_manifest\n"
+        "with warnings.catch_warnings(record=True) as caught:\n"
+        "    load_manifest(sys.argv[2])\n"
+        "print(json.dumps([w.category.__name__ for w in caught]))\n"
+    )
+    # A module (not -c): -c code runs as __main__, which the defaults show.
+    (tmp_path / "probe.py").write_text(script)
+    done = subprocess.run(
+        [sys.executable, "-c", "import runpy, sys; runpy.run_path(sys.argv[1], run_name='probe')",
+         str(tmp_path / "probe.py"), str(path)],
+        capture_output=True, text=True, check=False,
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == ["EmbeddedJudgmentSLOWarning"]
 
 
 def test_an_embedded_document_may_omit_its_service(tmp_path):
     document = _with_items([_embedded(JUDGMENT_DOCS / "01-reversal-rate.yaml", None)])
 
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
+        warnings.simplefilter("ignore", EmbeddedJudgmentSLOWarning)
         manifest = load_manifest(_write(tmp_path, document))
 
     assert [s.judgment_type for s in manifest.get_judgment_slos()] == ["reversal_rate"]
@@ -348,14 +381,24 @@ def test_an_embedded_document_naming_another_service_is_refused(tmp_path):
         warnings.catch_warnings(),
         pytest.raises(ManifestLoadError, match="belongs to the manifest's service"),
     ):
-        warnings.simplefilter("ignore", DeprecationWarning)
+        warnings.simplefilter("ignore", EmbeddedJudgmentSLOWarning)
         load_manifest(_write(tmp_path, document))
 
 
-def test_the_inline_form_raises_no_deprecation_warning(tmp_path):
+def test_the_inline_form_raises_no_embedded_form_warning(tmp_path):
     with warnings.catch_warnings():
-        warnings.simplefilter("error", DeprecationWarning)
+        warnings.simplefilter("error", EmbeddedJudgmentSLOWarning)
         load_manifest(_write(tmp_path, _ai_gate()))
+
+
+def test_an_inline_item_without_judgment_type_names_the_inline_field(tmp_path):
+    """An inline item carries judgment_type at its top level; pointing at
+    spec.judgment_type would steer the author to the deprecated wrapper."""
+    item = _inline("reversal_rate")
+    del item["judgment_type"]
+
+    with pytest.raises(ManifestLoadError, match=r"spec\.judgment_slo\[0\] missing judgment_type$"):
+        load_manifest(_write(tmp_path, _with_items([item])))
 
 
 # --- templates -----------------------------------------------------------------

@@ -41,11 +41,11 @@ def load_ref(
     base_dir: Path | None,
     root: Path | None,
     error: type[Exception],
-) -> tuple[dict[str, Any], Path]:
+) -> dict[str, Any]:
     """Load the YAML mapping a ``$ref`` names, under the rule above.
 
-    *root* None means *base_dir*. Returns the mapping and the resolved path;
-    raises *error* for every refusal, naming the ref.
+    *root* None means *base_dir*. Raises *error* for every refusal, naming
+    the ref.
     """
     if not isinstance(ref, str):
         raise error(f"$ref must be a string, not {shape(ref)}")
@@ -83,4 +83,4 @@ def load_ref(
 
     if not isinstance(document, dict):
         raise error(f"$ref '{ref}' is not a YAML object")
-    return document, resolved
+    return document

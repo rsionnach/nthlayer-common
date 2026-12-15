@@ -404,7 +404,10 @@ a fourth directory walk** — three existed before this was shared
   belongs to the manifest's service: a `service` that is set must equal
   `spec.service.name` exactly, else the load is refused. A manifest
   declares each judgment type once. The embedded `kind: JudgmentSLO`
-  document (the pre-a742 form) still loads, with a `DeprecationWarning`.
+  document (the pre-a742 form) still loads, with an
+  `EmbeddedJudgmentSLOWarning` (a `FutureWarning`, so Python shows it by
+  default) naming the file, attributed to the caller outside the package;
+  opensrm-wb6v refuses it in a later major.
   `convert_v1_to_v2` emits the inline form.
 - Judgment thresholds (decision 3c, opensrm-l33e): segments, stability,
   calibration, audit_backlog and feedback_latency are error magnitudes, not

@@ -73,7 +73,7 @@ def parse_openslo_slos(
 
         if "$ref" in entry:
             ref_path = entry["$ref"]
-            document, _ = load_ref(ref_path, base_dir, ref_root, OpenSLOParseError)
+            document = load_ref(ref_path, base_dir, ref_root, OpenSLOParseError)
             slo_def = _parse_openslo_document(document)
             slo_def.source_ref = ref_path
             results.append(slo_def)
