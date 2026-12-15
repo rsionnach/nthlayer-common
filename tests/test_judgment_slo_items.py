@@ -91,12 +91,25 @@ def test_inline_items_are_named_service_dash_type(tmp_path):
         (f"{OWNER}-reversal_rate", "reversal_rate"),
         (f"{OWNER}-high_confidence_failure", "high_confidence_failure"),
     ]
+    # JudgmentSLOSpec has no displayName, so an inline item has no description.
+    assert [s.description for s in manifest.get_judgment_slos()] == [None, None]
 
 
 def test_the_example_covers_both_inline_cases():
     """One item sets service, one omits it; the tests above rely on both."""
     items = _ai_gate()["spec"]["judgment_slo"]
     assert [item.get("service") for item in items] == [OWNER, None]
+
+
+def test_a_non_string_service_name_is_not_shown_as_the_item_s(tmp_path):
+    """spec.service.name: 123 (unquoted, so an int) against an item's "123":
+    refused, and the message must not read '123' against '123'."""
+    document = _ai_gate()
+    document["spec"]["service"]["name"] = 123
+    document["spec"]["judgment_slo"] = [{**_inline("reversal_rate"), "service": "123"}]
+
+    with pytest.raises(ManifestLoadError, match=r"names service '123', but this manifest is service 123\."):
+        load_manifest(_write(tmp_path, document))
 
 
 @pytest.mark.parametrize(
@@ -211,6 +224,41 @@ def test_ref_to_a_document_that_is_not_a_judgment_slo_is_refused(tmp_path):
         load_manifest(_ref_manifest(tmp_path, OWNER, "./other.yaml"))
 
 
+def _ref_to_edited_doc(tmp_path: Path, edit) -> Path:
+    """$ref a copy of spec document 03, owned by OWNER, after *edit*."""
+    document = yaml.safe_load((JUDGMENT_DOCS / "03-audit-sampling.yaml").read_text())
+    document["spec"]["service"] = OWNER
+    edit(document)
+    _write(tmp_path / "services", document, "edited.yaml")
+    return _ref_manifest(tmp_path, OWNER, "./edited.yaml")
+
+
+def test_ref_to_a_document_of_another_api_version_is_refused(tmp_path):
+    """schema.json JudgmentSLODocument: apiVersion const opensrm.nthlayer.io/v2."""
+    path = _ref_to_edited_doc(tmp_path, lambda d: d.update(apiVersion="opensrm.nthlayer.io/v1"))
+
+    with pytest.raises(ManifestLoadError, match="kind JudgmentSLO"):
+        load_manifest(path)
+
+
+def test_a_document_without_judgment_type_names_the_spec_field(tmp_path):
+    """A document carries judgment_type under spec (JudgmentSLODocument.spec
+    is a JudgmentSLOSpec)."""
+    path = _ref_to_edited_doc(tmp_path, lambda d: d["spec"].pop("judgment_type"))
+
+    with pytest.raises(ManifestLoadError, match=r"missing spec\.judgment_type$"):
+        load_manifest(path)
+
+
+def test_a_document_without_metadata_name_names_the_item(tmp_path):
+    path = _ref_to_edited_doc(tmp_path, lambda d: d["metadata"].pop("name"))
+
+    with pytest.raises(
+        ManifestLoadError, match=r"spec\.judgment_slo\[0\].*missing metadata\.name"
+    ):
+        load_manifest(path)
+
+
 def test_ref_item_with_other_keys_is_refused(tmp_path):
     """The schema's Ref is {$ref}; an item cannot be a ref and a spec."""
     source = JUDGMENT_DOCS / "03-audit-sampling.yaml"
@@ -278,11 +326,27 @@ def test_a_root_that_does_not_contain_the_manifest_is_a_value_error(tmp_path):
         ("file:///tmp/03-audit-sampling.yaml", "is a URI"),
         ("", "must not be empty"),
         ("./missing.yaml", "not found"),
+        # Each is a ValueError inside urlsplit / Path.resolve; the refusal
+        # still names the $ref (gate-2 edge-cases).
+        ("//[x/03-audit-sampling.yaml", r"\$ref '//\[x/03-audit-sampling.yaml' is not a valid path"),
+        ("a\0b.yaml", r"\$ref 'a\x00b.yaml' is not a valid path"),
     ],
 )
 def test_ref_paths_the_rule_refuses(tmp_path, ref, refusal):
     with pytest.raises(ManifestLoadError, match=refusal):
         load_manifest(_ref_manifest(tmp_path, OWNER, ref), ref_root=tmp_path)
+
+
+def test_a_symlinked_ref_pointing_outside_the_root_is_refused(tmp_path):
+    """Containment is checked on the resolved target, so a link inside the
+    manifest's directory does not carry a $ref out of it."""
+    outside = tmp_path / "elsewhere" / _copy_doc(JUDGMENT_DOCS / "03-audit-sampling.yaml", tmp_path / "elsewhere")
+    path = _ref_manifest(tmp_path, OWNER, "./linked.yaml")  # services/service.yaml
+    (path.parent / "linked.yaml").symlink_to(outside)
+
+    with pytest.raises(ManifestLoadError, match="resolves outside manifest directory"):
+        load_manifest(path)
+    assert load_manifest(path, ref_root=tmp_path).get_judgment_slos()
 
 
 def test_a_ref_that_is_not_a_string_is_refused(tmp_path):
@@ -360,6 +424,9 @@ def test_the_embedded_form_warning_shows_under_default_filters(tmp_path):
 
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout) == ["EmbeddedJudgmentSLOWarning"]
+    # Shown by default because it is a FutureWarning; a UserWarning would be
+    # too, but would not say the form is going away.
+    assert issubclass(EmbeddedJudgmentSLOWarning, FutureWarning)
 
 
 def test_an_embedded_document_may_omit_its_service(tmp_path):

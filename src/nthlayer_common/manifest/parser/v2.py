@@ -773,8 +773,10 @@ def _check_judgment_owner(
         )
     if owner != service_name:
         raise OpenSRMV2ParseError(
-            f"Judgment SLO {label} names service '{owner}', but this manifest "
-            f"is service '{service_name}'. A judgment SLO listed in a manifest "
+            # repr, not quotes: spec.service.name: 123 (an int) must not read
+            # as the item's "123".
+            f"Judgment SLO {label} names service {owner!r}, but this manifest "
+            f"is service {service_name!r}. A judgment SLO listed in a manifest "
             f"belongs to the manifest's service (CORE §5.1)"
         )
 

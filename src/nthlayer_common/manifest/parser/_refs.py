@@ -51,7 +51,11 @@ def load_ref(
         raise error(f"$ref must be a string, not {shape(ref)}")
     if not ref:
         raise error("$ref must not be empty")
-    if _is_uri(ref):
+    try:
+        is_uri = _is_uri(ref)
+    except ValueError as exc:  # urlsplit: "//[x" is a malformed IPv6 host
+        raise error(f"$ref '{ref}' is not a valid path: {exc}") from exc
+    if is_uri:
         raise error(
             f"$ref '{ref}' is a URI; a $ref must be a relative file path"
         )
@@ -64,7 +68,10 @@ def load_ref(
         raise error(f"Cannot resolve $ref '{ref}' — no base directory")
 
     load_root = base_dir if root is None else root
-    resolved = (base_dir / ref).resolve()
+    try:
+        resolved = (base_dir / ref).resolve()
+    except ValueError as exc:  # an embedded NUL byte
+        raise error(f"$ref '{ref}' is not a valid path: {exc}") from exc
     if not resolved.is_relative_to(load_root.resolve()):
         where = (
             "manifest directory"
