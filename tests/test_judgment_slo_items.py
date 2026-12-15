@@ -220,8 +220,9 @@ def test_ref_to_a_document_that_is_not_a_judgment_slo_is_refused(tmp_path):
     """An OpenSLO document is a $ref target too, but not here."""
     _write(tmp_path / "services", yaml.safe_load(AI_GATE.read_text()), "other.yaml")
 
-    with pytest.raises(ManifestLoadError, match="kind JudgmentSLO"):
+    with pytest.raises(ManifestLoadError, match="kind JudgmentSLO") as caught:
         load_manifest(_ref_manifest(tmp_path, OWNER, "./other.yaml"))
+    assert "spec.judgment_slo[0] ($ref './other.yaml')" in str(caught.value)
 
 
 def _ref_to_edited_doc(tmp_path: Path, edit) -> Path:
@@ -237,8 +238,9 @@ def test_ref_to_a_document_of_another_api_version_is_refused(tmp_path):
     """schema.json JudgmentSLODocument: apiVersion const opensrm.nthlayer.io/v2."""
     path = _ref_to_edited_doc(tmp_path, lambda d: d.update(apiVersion="opensrm.nthlayer.io/v1"))
 
-    with pytest.raises(ManifestLoadError, match="kind JudgmentSLO"):
+    with pytest.raises(ManifestLoadError, match="kind JudgmentSLO") as caught:
         load_manifest(path)
+    assert "spec.judgment_slo[0] ($ref './edited.yaml')" in str(caught.value)
 
 
 def test_a_document_without_judgment_type_names_the_spec_field(tmp_path):
@@ -257,6 +259,55 @@ def test_a_document_without_metadata_name_names_the_item(tmp_path):
         ManifestLoadError, match=r"spec\.judgment_slo\[0\].*missing metadata\.name"
     ):
         load_manifest(path)
+
+
+def _set_target_scalar(document: dict[str, Any]) -> None:
+    document["spec"]["target"] = 5
+
+
+def _drop_target_field(document: dict[str, Any]) -> None:
+    document["spec"]["target"] = {}
+
+
+@pytest.mark.parametrize(
+    ("edit", "refusal"),
+    [
+        (lambda d: d["spec"].update(judgment_type="nonesuch"), "Unknown judgment_type"),
+        (lambda d: d["spec"].update(service="someone-else"), "names service"),
+        (lambda d: d["spec"].update(service=""), "non-empty string, not an empty string"),
+        (lambda d: d["spec"].update(service=["refund-approver"]), "non-empty string, not a list"),
+        (lambda d: d.update(spec=5), "spec must be a mapping"),
+        (_set_target_scalar, "target must be a mapping"),
+        (_drop_target_field, "missing target."),
+        (lambda d: d["spec"]["target"].update(audit_completion_rate="lots"), "must be a number"),
+    ],
+    ids=[
+        "type", "owner", "empty-owner", "list-owner", "spec-scalar",
+        "target-scalar", "target-field", "target-value",
+    ],
+)
+def test_errors_in_a_refd_document_keep_its_path_and_name(tmp_path, edit, refusal):
+    """Once metadata.name is read, a $ref'd document's errors still say which
+    item and which file (opensrm-9qks): the location is what the author
+    needs to find it, the name alone is not."""
+    document = yaml.safe_load((JUDGMENT_DOCS / "03-audit-sampling.yaml").read_text())
+    assert "audit_completion_rate" in document["spec"]["target"], "spec document 03 changed"
+    path = _ref_to_edited_doc(tmp_path, edit)
+
+    with pytest.raises(ManifestLoadError, match=refusal) as caught:
+        load_manifest(path)
+    message = str(caught.value)
+    assert "spec.judgment_slo[0] ($ref './edited.yaml')" in message
+    assert f"'{document['metadata']['name']}'" in message
+
+
+def test_errors_in_an_inline_item_name_its_location(tmp_path):
+    item = _inline("reversal_rate")
+    item["target"] = {}
+
+    with pytest.raises(ManifestLoadError, match="missing target.") as caught:
+        load_manifest(_write(tmp_path, _with_items([item])))
+    assert f"spec.judgment_slo[0] '{OWNER}-reversal_rate'" in str(caught.value)
 
 
 def test_ref_item_with_other_keys_is_refused(tmp_path):
@@ -563,8 +614,11 @@ def test_a_document_named_like_an_inline_item_is_refused(tmp_path):
     _write(tmp_path, document, source.name)
 
     items = [_inline("reversal_rate"), {"$ref": f"./{source.name}"}]
-    with pytest.raises(ManifestLoadError, match=rf"named '{OWNER}-reversal_rate', as is spec.judgment_slo\[0\]"):
+    with pytest.raises(ManifestLoadError, match=rf"named '{OWNER}-reversal_rate', as is spec.judgment_slo\[0\]") as caught:
         load_manifest(_write(tmp_path, _with_items(items)))
+    # The colliding item may be the deprecated embedded form, not a standalone
+    # file: the fix names the field to change (opensrm-9qks).
+    assert "Change the JudgmentSLO document's metadata.name" in str(caught.value)
 
 
 def test_a_symlinked_manifest_takes_its_own_directory_as_ref_root(tmp_path):

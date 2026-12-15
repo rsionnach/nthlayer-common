@@ -96,12 +96,9 @@ def test_archetype_validates_against_schema(spec_path: Path):
 # entry's removal. Never downgrade these to plain skips: a skip rots
 # silently into permanent missing coverage, which is precisely the failure
 # mode that let the original divergence ship.
-_KNOWN_DIVERGENCE = {
-    "api.yaml": (
-        "opensrm-1qy1: $ref './slos/checkout-latency-p99.yaml' names a file "
-        "that does not exist in the spec repo"
-    ),
-}
+# Empty since opensrm-b0uy added the OpenSLO documents api.yaml $refs
+# (opensrm-1qy1). Keep the mechanism for the next divergence.
+_KNOWN_DIVERGENCE: dict[str, str] = {}
 
 
 def _parse_case(path: Path) -> Any:
@@ -370,10 +367,8 @@ def _emitted_by_definition() -> dict[str, Any]:
 def _instrumentation_block(path: Path) -> dict[str, Any]:
     """The example's own instrumentation block, unparsed.
 
-    service-manifest-full.yaml does not load end to end (a missing $ref,
-    opensrm-b0uy), so these tests parse the real block with the function
-    under test rather than with load_manifest, or with a shape written for
-    the test.
+    These tests parse the real block with the function under test, not
+    load_manifest and not a shape written for the test.
     """
     return yaml.safe_load(path.read_text())["spec"]["instrumentation"]
 
@@ -465,22 +460,82 @@ def test_ai_gate_example_is_refused_without_a_wider_ref_root():
         load_manifest(EXAMPLES_DIR / "ai-gate.yaml")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="opensrm-b0uy: $ref './slos/payment-availability.yaml' names a file "
-    "that does not exist in the spec repo",
+def test_full_example_loads_with_its_refd_openslo_document():
+    """spec.slo $refs ./slos/payment-availability.yaml (opensrm-b0uy) and
+    lists payment-latency-p99 inline."""
+    manifest = load_manifest(FULL_EXAMPLE, ref_root=REF_ROOT)
+
+    classical = [s for s in manifest.slos if s.judgment_type is None]
+    assert [s.name for s in classical] == ["payment-availability", "payment-latency-p99"]
+
+
+def _openslo_refs() -> list[tuple[Path, str, str]]:
+    """Every spec.slo $ref in the v2 examples, as (manifest, ref, owner).
+
+    The owner is the manifest's spec.service.name; a template has none, so
+    its refs belong to the service of each example that extends it
+    (template:<namespace>/<metadata.name>, AUTHORING §4.8).
+    """
+    documents = {path: yaml.safe_load(path.read_text()) for path in sorted(REF_ROOT.rglob("*.yaml"))}
+    refs = []
+    for path, document in documents.items():
+        spec = document.get("spec") or {}
+        items = [i for i in spec.get("slo") or [] if isinstance(i, dict) and "$ref" in i]
+        if not items:
+            continue
+        if document["kind"] == "ServiceManifestTemplate":
+            meta = document["metadata"]
+            name = f"template:{meta['namespace']}/{meta['name']}"
+            owners = [
+                d["spec"]["service"]["name"]
+                for d in documents.values()
+                if ((d.get("spec") or {}).get("template") or {}).get("extends") == name
+            ]
+        else:
+            owners = [spec["service"]["name"]]
+        # A template nobody extends would otherwise drop its refs silently.
+        assert owners, f"{path.name}: no example extends this template, so its $refs have no owner"
+        refs += [(path, item["$ref"], owner) for item in items for owner in owners]
+    return refs
+
+
+_OPENSLO_REFS = _openslo_refs()
+assert _OPENSLO_REFS, "no spec.slo $ref found in the v2 examples"
+# opensrm-b0uy added a document for each of these; the template's is only
+# reachable through the example that extends it.
+assert {Path(ref).name for _, ref, _ in _OPENSLO_REFS} == {
+    "payment-availability.yaml",
+    "baseline-availability.yaml",
+    "checkout-latency-p99.yaml",
+}, _OPENSLO_REFS
+
+
+@pytest.mark.parametrize(
+    ("manifest", "ref", "owner"), _OPENSLO_REFS, ids=lambda v: getattr(v, "name", str(v))
 )
-def test_full_example_loads():
-    load_manifest(FULL_EXAMPLE, ref_root=REF_ROOT)
+def test_refd_openslo_documents_belong_to_their_service_and_say_what_they_promise(
+    manifest: Path, ref: str, owner: str
+):
+    """Each spec.slo $ref names an OpenSLO v1 SLO (CORE §4.3) owned by the
+    service that lists it, with an indicator to measure, and a target that
+    is the Ratio its displayName states (OpenSLO v1: objectives[].target is
+    a ratio in (0, 1])."""
+    from nthlayer_common.manifest.openslo.parser import parse_openslo_slos
+
+    (slo,) = parse_openslo_slos([{"$ref": ref}], base_dir=manifest.parent, ref_root=REF_ROOT)
+    document = yaml.safe_load((manifest.parent / ref).read_text())
+
+    # The examples name each document's file after its SLO.
+    assert slo.name == Path(ref).stem
+    assert document["spec"]["service"] == owner
+    assert slo.good_query and slo.total_query
+    (objective,) = document["spec"]["objectives"]
+    stated = float(objective["displayName"].split("%", 1)[0])
+    assert slo.target == pytest.approx(stated)
 
 
 def test_full_example_judgment_slos_load():
-    """Until opensrm-b0uy lands, the full example's judgment block is loaded
-    without its spec.slo, whose $ref names a missing file."""
-    document = yaml.safe_load(FULL_EXAMPLE.read_text())
-    del document["spec"]["slo"]
-
-    manifest = parse_opensrm_v2(document, base_dir=REF_ROOT)
+    manifest = load_manifest(FULL_EXAMPLE, ref_root=REF_ROOT)
 
     assert [(s.name, s.judgment_type, s.source_ref) for s in manifest.get_judgment_slos()] == [
         ("payment-service-reversal_rate", "reversal_rate", None),
