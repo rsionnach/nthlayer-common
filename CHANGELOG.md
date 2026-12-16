@@ -4,6 +4,18 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [5.22.1](https://github.com/rsionnach/nthlayer-common/compare/v5.22.0...v5.22.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* judgment SLO errors name the item's location and $ref path (opensrm-9qks) ([80ce741](https://github.com/rsionnach/nthlayer-common/commit/80ce74184a9ebdd51d07f7d8f82fbda7f7cfd82e))
+
+
+### Documentation
+
+* convert_v1_to_v2 names migrated judgment SLOs {service}-{judgment_type} since 5.22.0 (opensrm-9qks) ([80ce741](https://github.com/rsionnach/nthlayer-common/commit/80ce74184a9ebdd51d07f7d8f82fbda7f7cfd82e))
+
 ## [5.22.0](https://github.com/rsionnach/nthlayer-common/compare/v5.21.0...v5.22.0) (2026-12-15)
 
 
