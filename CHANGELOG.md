@@ -4,6 +4,18 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [5.23.0](https://github.com/rsionnach/nthlayer-common/compare/v5.22.1...v5.23.0) (2026-12-16)
+
+
+### Features
+
+* OpenSLO latency bound from annotation [opensrm-8jpp] ([4f26e29](https://github.com/rsionnach/nthlayer-common/commit/4f26e291ecace24d8eff1713ee8154e9a183a1a4))
+
+
+### Documentation
+
+* fold advisory clarity and excellence notes · opensrm-8jpp ([27781ac](https://github.com/rsionnach/nthlayer-common/commit/27781ac672dab70579345b309f2243955fdcfae2))
+
 ## [5.22.1](https://github.com/rsionnach/nthlayer-common/compare/v5.22.0...v5.22.1) (2026-12-15)
 
 
