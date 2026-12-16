@@ -514,7 +514,7 @@ def _latency_threshold_ms(name: str, metadata: dict[str, Any]) -> float | None:
         threshold_ms = duration_milliseconds(value)
     except ValueError as exc:
         raise OpenSLOParseError(f"{where}: {exc}") from exc
-    if threshold_ms == 0:
+    if threshold_ms == 0:  # opensrm_v1._openslo refuses the same on migration
         raise OpenSLOParseError(
             f"{where} must be greater than zero: a zero bound counts no request as good"
         )

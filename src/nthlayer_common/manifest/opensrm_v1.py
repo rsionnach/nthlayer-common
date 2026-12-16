@@ -93,6 +93,8 @@ _DEFN_FOR_KEY = {
     "latency": "LatencySLO", "duration": "DurationSLO", "query_latency": "QueryLatencySLO",
 }
 # Percentile properties per v1 definition (spec/v1/schema.json): DurationSLO has no p999.
+# Keep each tuple ascending: _openslo keeps the last declared one as the
+# latency-threshold annotation (AUTHORING §7.3).
 _PERCENTILES_BY_DEFN = {
     "LatencySLO": ("p50", "p90", "p95", "p99", "p999"),
     "DurationSLO": ("p50", "p90", "p95", "p99"),
@@ -459,7 +461,7 @@ def _openslo(key: str, cfg: object, ctx: _Ctx) -> dict[str, Any]:
             bound_ms = duration_milliseconds(bound)
         except ValueError as exc:
             raise OpenSRMV1MigrationError(f"{path}.{kept}: {exc}") from exc
-        if bound_ms == 0:
+        if bound_ms == 0:  # as the parser's _latency_threshold_ms refuses it
             raise OpenSRMV1MigrationError(
                 f"{path}.{kept} is {bound!r}: a v2 latency bound must be greater than "
                 "zero (a zero bound counts no request as good)"

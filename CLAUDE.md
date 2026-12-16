@@ -46,7 +46,7 @@ These are load-bearing — wrong-side mistakes cause silent breakage.
          (opensrm-7zpz), `FORBIDDEN_THRESHOLD_KEYS`, `srm_v1_threshold()`,
          `threshold_to_v2_entry()`, `check_type_fields()`,
          `parse_bounds()`, `is_duration()`, `normalise_bins()`,
-         `duration_seconds()`), also package-internal and not
+         `duration_seconds()`, `duration_milliseconds()`), also package-internal and not
          re-exported, except `duration_seconds()` and
          `threshold_to_v2_entry()`, which are public and re-exported from
          `manifest/__init__.py` (the latter so consumers serialise a
@@ -83,6 +83,14 @@ These are load-bearing — wrong-side mistakes cause silent breakage.
          `require_number`, a string that spells a number is refused, as
          the schema's `type: number` says. srm/v1's fields of the same
          meaning are not checked yet (opensrm-ev8r).
+       - An OpenSLO latency SLO's bound is the
+         `opensrm.nthlayer.io/latency-threshold` annotation
+         (`openslo/parser.py::LATENCY_THRESHOLD_ANNOTATION`, CORE §4.2.1,
+         opensrm-8jpp): a Duration > 0, read into
+         `SLODefinition.threshold_ms`. It also forces `slo_type` to
+         `latency`. `displayName` is never read for a unit or bound, so
+         `unit` stays None for OpenSLO. The opensrm/v1 converter writes
+         the annotation from the highest declared percentile.
        - OpenSLO `ratioMetric` is {good, total}, {bad, total} or raw with
          a `rawType`, enforced by the parser (opensrm-zo0o; spec vendored
          at `tests/fixtures/openslo/ratio-metric-v1.md`). `bad` fills
