@@ -23,7 +23,7 @@ _OBS = ["spec.observability.metrics", "spec.observability.dashboards", "spec.obs
 EXPECTED: dict[str, tuple[str | None, list[str]]] = {
     # file: (service_type to supply, unmapped paths in document order)
     "ai-gate-full.yaml": (None, [
-        "spec.contract.judgment", "spec.slos.latency.p99",
+        "spec.contract.judgment",
         "spec.slos.judgment.reversal_rate", "spec.slos.judgment.high_confidence_failure",
         "spec.slos.judgment.calibration", "spec.instrumentation.attributes",
         "spec.dependencies[0].critical", "spec.dependencies[1].critical", "spec.dependencies[2].critical",
@@ -33,22 +33,22 @@ EXPECTED: dict[str, tuple[str | None, list[str]]] = {
         "spec.observability.metrics", "spec.slos.judgment.reversal_rate",
         "spec.slos.judgment.high_confidence_failure", "spec.instrumentation.attributes"]),
     "api-full.yaml": ("api", [
-        "spec.slos.latency.p50", "spec.slos.latency.p99", "spec.slos.throughput",
+        "spec.slos.latency.p50", "spec.slos.throughput",
         "spec.dependencies[0].critical", "spec.dependencies[1].critical",
         "spec.dependencies[2].critical", "spec.dependencies[2].manifest", "spec.dependencies[3].critical",
         "spec.ownership.email", "spec.ownership.pagerduty.escalation_policy_id",
         "spec.notifications", *_OBS, "spec.observability.tracing", "spec.deployment"]),
     "api-internal.yaml": ("api", [
-        "spec.slos.latency.p95", "spec.dependencies[0].critical", "spec.dependencies[1].critical",
+        "spec.dependencies[0].critical", "spec.dependencies[1].critical",
         "spec.ownership.email", *_OBS, "spec.observability.tracing", "spec.deployment"]),
     "api-minimal.yaml": (None, ["spec.observability.metrics"]),
     "batch-etl.yaml": (None, [
-        "spec.slos.success_rate", "spec.slos.duration.p95", "spec.slos.schedule_adherence",
+        "spec.slos.success_rate", "spec.slos.schedule_adherence",
         "spec.slos.data_freshness", "spec.slos.throughput",
         "spec.dependencies[0].critical", "spec.dependencies[1].critical", "spec.dependencies[2].critical",
         "spec.ownership.email", *_OBS, "spec.deployment"]),
     "database-mysql.yaml": (None, [
-        "spec.slos.query_latency.p50", "spec.slos.query_latency.p99", "spec.slos.replication_lag",
+        "spec.slos.query_latency.p50", "spec.slos.replication_lag",
         "spec.slos.throughput", "spec.dependencies[0].critical", "spec.dependencies[1].critical",
         "spec.ownership.email", "spec.ownership.pagerduty.escalation_policy_id", *_OBS, "spec.deployment"]),
 }
@@ -57,10 +57,12 @@ EXPECTED: dict[str, tuple[str | None, list[str]]] = {
 # The reason and kind each unmapped path above must carry, as literals
 # cross-checked against the pnmv design §4 table (not read from the converter's
 # table). Only calibration is "assumed" (converted, with a bins value v1 does
-# not declare); every other entry is "dropped" — percentiles included, since
-# they survive only as displayName text. Dependency indices are normalised to [*].
-_PCT = ("kept only in the OpenSLO displayName: an objective without an "
-        "indicator carries no machine-readable percentile")
+# not declare); every other entry is "dropped". A latency SLO's highest
+# percentile becomes its latency-threshold annotation (AUTHORING §7.3,
+# opensrm-8jpp); the lower ones are dropped, surviving only as displayName
+# text. Dependency indices are normalised to [*].
+_PCT = ("kept only in the OpenSLO displayName: a v2 latency SLO holds one "
+        "bound (opensrm.nthlayer.io/latency-threshold), the highest percentile's")
 _JUDGMENT_SLO = ("judgment_slo is new capability, not migration (AUTHORING §7.7 step 8), and no "
                  "v2 judgment-SLO shape passes both the schema and NthLayer's v2 parser")
 _NO_V2 = "no v2 equivalent (AUTHORING §7.6)"
@@ -69,11 +71,7 @@ REASONS: dict[str, tuple[str, str]] = {
         ("v2 contracts[].promise has availability, latency_p99 and throughput only (AUTHORING §7.4)",
          "dropped"),
     "spec.slos.latency.p50": (_PCT, "dropped"),
-    "spec.slos.latency.p95": (_PCT, "dropped"),
-    "spec.slos.latency.p99": (_PCT, "dropped"),
-    "spec.slos.duration.p95": (_PCT, "dropped"),
     "spec.slos.query_latency.p50": (_PCT, "dropped"),
-    "spec.slos.query_latency.p99": (_PCT, "dropped"),
     "spec.slos.throughput":
         ("v1 declares a rate (e.g. 1000 rps); an OpenSLO objective needs a ratio target (AUTHORING §7.3)",
          "dropped"),

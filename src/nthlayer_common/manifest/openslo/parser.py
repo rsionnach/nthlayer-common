@@ -26,10 +26,17 @@ from nthlayer_common.manifest.target_validation import (
     check_finite,
     require_number,
 )
+from nthlayer_common.manifest.thresholds import duration_milliseconds, is_duration
 
 
 class OpenSLOParseError(Exception):
     """Error parsing an OpenSLO document."""
+
+
+# OPENSRM-CORE-v2.md §4.2.1: a latency SLO's bound, a Duration greater than
+# zero. OpenSLO has no field for it, and it is never read from displayName or
+# the objective's target (opensrm-8jpp).
+LATENCY_THRESHOLD_ANNOTATION = "opensrm.nthlayer.io/latency-threshold"
 
 
 def _mapping(value: Any, what: str) -> dict[str, Any]:
@@ -210,11 +217,23 @@ def _parse_openslo_document(data: dict[str, Any]) -> SLODefinition:
         if direct:
             indicator_query = direct
 
-    # Infer slo_type from the objective/indicator shape
-    slo_type = _infer_openslo_type(
-        name, target, indicator_query, total_query, good_query, objective, bad_query=bad_query,
-        declares_indicator=bool(indicator) or spec.get("indicatorRef") is not None,
-    )
+    threshold_ms = _latency_threshold_ms(name, metadata)
+    if threshold_ms is not None:
+        # The annotation declares a latency SLO, whatever the name or the
+        # indicator would suggest (CORE §4.2.1); nothing is inferred.
+        if indicator_query is not None and not isinstance(indicator_query, str):
+            raise OpenSLOParseError(
+                f"OpenSLO '{name}': the indicator's query must be a string, "
+                f"not {shape(indicator_query)}"
+            )
+        slo_type = "latency"
+    else:
+        # Infer slo_type from the objective/indicator shape
+        slo_type = _infer_openslo_type(
+            name, target, indicator_query, total_query, good_query, objective,
+            bad_query=bad_query,
+            declares_indicator=bool(indicator) or spec.get("indicatorRef") is not None,
+        )
     if slo_type == "custom":
         # A custom SLO did not load before opensrm-47tt, so nothing here
         # refuses an SLO that loaded; the SLOs typed by a convention above
@@ -243,19 +262,16 @@ def _parse_openslo_document(data: dict[str, Any]) -> SLODefinition:
         if duration:
             window = duration
 
-    # Extract unit and percentile hints
-    display_name = require_string(
+    # displayName is prose: checked as text, never read for a unit or a
+    # bound. It once was: "99% under 200ms" set unit=ms and the 99 objective
+    # became a 99ms bound (opensrm-8jpp). The bound is threshold_ms, from
+    # the annotation.
+    require_string(
         objective.get("displayName", ""),
         f"OpenSLO '{name}': objectives[0].displayName",
         OpenSLOParseError,
     )
-    unit = None
     percentile = None
-
-    if "ms" in display_name.lower():
-        unit = "ms"
-    elif " s " in display_name.lower() or "seconds" in display_name.lower():
-        unit = "s"
 
     indicator_name = _mapping(
         indicator.get("metadata", {}), f"OpenSLO '{name}': indicator.metadata"
@@ -282,8 +298,8 @@ def _parse_openslo_document(data: dict[str, Any]) -> SLODefinition:
         target=target,
         slo_type=slo_type,
         window=window,
-        unit=unit,
         percentile=percentile,
+        threshold_ms=threshold_ms,
         indicator_query=indicator_query,
         total_query=total_query,
         good_query=good_query,
@@ -470,6 +486,35 @@ def _no_query_to_carry(name: str) -> OpenSLOParseError:
         "thresholdMetric with metricSource.spec.query; an indicatorRef is not "
         "resolved), and this name does not say what the SLO measures."
     )
+
+
+def _latency_threshold_ms(name: str, metadata: dict[str, Any]) -> float | None:
+    """The bound LATENCY_THRESHOLD_ANNOTATION declares, in ms; None without it.
+
+    CORE §4.2.1: a Duration greater than zero. The schema checks it only on an
+    inline SLO, so a $ref'd document is checked here, and so is every other.
+    """
+    annotations = _mapping(
+        metadata.get("annotations", {}), f"OpenSLO '{name}': metadata.annotations"
+    )
+    if LATENCY_THRESHOLD_ANNOTATION not in annotations:
+        return None
+    value = annotations[LATENCY_THRESHOLD_ANNOTATION]
+    where = f"OpenSLO '{name}': metadata.annotations[{LATENCY_THRESHOLD_ANNOTATION!r}]"
+    if not is_duration(value):
+        raise OpenSLOParseError(
+            f"{where} must be a duration such as '300ms' (<integer><ms|s|m|h|d|w>), "
+            f"got {_said(value)}"
+        )
+    try:
+        threshold_ms = duration_milliseconds(value)
+    except ValueError as exc:
+        raise OpenSLOParseError(f"{where}: {exc}") from exc
+    if threshold_ms == 0:
+        raise OpenSLOParseError(
+            f"{where} must be greater than zero: a zero bound counts no request as good"
+        )
+    return threshold_ms
 
 
 # OpenSLO v1, objectives[]: "op: lte | gte | lt | gt" and "value: numeric",

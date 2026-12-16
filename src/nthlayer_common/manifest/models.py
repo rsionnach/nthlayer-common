@@ -508,8 +508,10 @@ class SLODefinition:
     # Type-specific fields
     unit: str | None = None  # For latency: ms, s; for throughput: rps
     percentile: str | None = None  # For latency: p50, p95, p99
-    # Legacy format only: the latency bound, separate from the 0-100 target
-    # (opensrm-wo62.4.7). srm/v1 puts the bound in target itself, with unit.
+    # The latency bound in ms, separate from the 0-100 target: the legacy
+    # format's threshold_ms (opensrm-wo62.4.7), or v2's
+    # opensrm.nthlayer.io/latency-threshold annotation (opensrm-8jpp). srm/v1
+    # puts the bound in target itself, with unit.
     threshold_ms: float | None = None
 
     # Indicator queries

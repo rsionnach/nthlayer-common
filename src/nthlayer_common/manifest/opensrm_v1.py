@@ -28,9 +28,14 @@ from nthlayer_common.manifest.models import (
     resolve_service_type,
     valid_service_types_phrase,
 )
-from nthlayer_common.manifest.openslo.parser import OpenSLOParseError, _infer_openslo_type
+from nthlayer_common.manifest.openslo.parser import (
+    LATENCY_THRESHOLD_ANNOTATION,
+    OpenSLOParseError,
+    _infer_openslo_type,
+)
 from nthlayer_common.manifest.thresholds import (
     _SRM_V1_CALIBRATION_BINS,
+    duration_milliseconds,
     is_duration,
     threshold_to_v2_entry,
 )
@@ -62,8 +67,10 @@ class OpenSRMV1MigrationError(ValueError):
 # opensrm-47tt: NthLayer's v2 parser infers an SLO's type from its name and
 # cannot be told these types.
 _UNINFERABLE_SLO_WHY = "NthLayer's v2 parser cannot infer this SLO's type"
-_PERCENTILE_WHY = ("kept only in the OpenSLO displayName: an objective without an "
-                   "indicator carries no machine-readable percentile")
+# opensrm-8jpp, Rob's ruling 1a: the annotation holds one bound, the highest
+# declared percentile's (AUTHORING §7.3). The others survive only as prose.
+_PERCENTILE_WHY = ("kept only in the OpenSLO displayName: a v2 latency SLO holds one "
+                   f"bound ({LATENCY_THRESHOLD_ANNOTATION}), the highest percentile's")
 # opensrm-a742: no judgment-SLO shape passes both the v2 schema and the parser.
 _JUDGMENT_SLO_WHY = (
     "judgment_slo is new capability, not migration (AUTHORING §7.7 step 8), and no "
@@ -122,7 +129,9 @@ _SECTIONS: dict[str, tuple[frozenset[str], dict[str, str]]] = {
             "custom": "a v1 custom SLO declares no indicator, which a v2 (OpenSLO) SLO needs",
         },
     ),
-    **{defn: (frozenset({"target", "window"}), dict.fromkeys(pcts, _PERCENTILE_WHY))
+    # Percentiles are walked as converted: _openslo keeps the highest one as
+    # the latency-threshold annotation and reports the others itself.
+    **{defn: (frozenset({"target", "window", *pcts}), {})
        for defn, pcts in _PERCENTILES_BY_DEFN.items()},
     **{defn: (frozenset({"target", "window"}), {})
        for defn in ("AvailabilitySLO", "ErrorRateSLO", "ConnectionAvailabilitySLO")},
@@ -416,7 +425,11 @@ def _openslo(key: str, cfg: object, ctx: _Ctx) -> dict[str, Any]:
     path = f"spec.slos.{key}"
     cfg = _mapping(path, cfg)
     defn = _DEFN_FOR_KEY[key]
-    list(_keys(defn, path, cfg, ctx))  # reports percentiles and unknown keys
+    declared = [p for p in _PERCENTILES_BY_DEFN.get(defn, ()) if p in cfg]
+    kept = declared[-1] if declared else None  # the table lists them ascending
+    for k in _keys(defn, path, cfg, ctx):  # reports unknown keys in document order
+        if k in declared and k != kept:
+            ctx.report(f"{path}.{k}", _PERCENTILE_WHY, "dropped")
     target = _ratio(f"{path}.target", cfg.get("target"))
     window = _duration(f"{path}.window", cfg.get("window", _V1_SLO_WINDOW_DEFAULT))
     slo_type = _CLASSICAL[key]
@@ -439,6 +452,19 @@ def _openslo(key: str, cfg: object, ctx: _Ctx) -> dict[str, Any]:
 
     slo_name = f"{ctx.service}-{key.replace('_', '-')}"
     objective = {"displayName": display, "target": good}
+    metadata: dict[str, Any] = {"name": slo_name}
+    if kept is not None:
+        bound = _duration(f"{path}.{kept}", cfg[kept])
+        try:
+            bound_ms = duration_milliseconds(bound)
+        except ValueError as exc:
+            raise OpenSRMV1MigrationError(f"{path}.{kept}: {exc}") from exc
+        if bound_ms == 0:
+            raise OpenSRMV1MigrationError(
+                f"{path}.{kept} is {bound!r}: a v2 latency bound must be greater than "
+                "zero (a zero bound counts no request as good)"
+            )
+        metadata["annotations"] = {LATENCY_THRESHOLD_ANNOTATION: bound}
     # opensrm-47tt: the parser infers the type from the name, so check it.
     try:
         inferred: str | None = _infer_openslo_type(slo_name, good * 100, None, None, None, objective)
@@ -453,7 +479,7 @@ def _openslo(key: str, cfg: object, ctx: _Ctx) -> dict[str, Any]:
     return {
         "apiVersion": "openslo/v1",
         "kind": "SLO",
-        "metadata": {"name": slo_name},
+        "metadata": metadata,
         "spec": {
             "service": ctx.service,
             "timeWindow": [{"duration": window, "isRolling": True}],
