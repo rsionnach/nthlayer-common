@@ -10,8 +10,12 @@ import pytest
 from nthlayer_common.manifest.opensrm_v1 import OpenSRMV1MigrationError, convert_opensrm_v1_to_v2
 from nthlayer_common.manifest.parser.v2 import parse_opensrm_v2
 
-_PERCENTILE_WHY = ("kept only in the OpenSLO displayName: an objective without an "
-                   "indicator carries no machine-readable percentile")
+# AUTHORING §7.3 (opensrm-8jpp, Rob's ruling 1a): the latency-threshold
+# annotation holds one bound, the highest declared percentile's; the others
+# survive only in the displayName and are reported dropped.
+_PERCENTILE_WHY = ("kept only in the OpenSLO displayName: a v2 latency SLO holds one "
+                   "bound (opensrm.nthlayer.io/latency-threshold), the highest percentile's")
+_ANNOTATION = "opensrm.nthlayer.io/latency-threshold"
 
 
 def _v1(slos: dict, name: str = "payment-api", stype: str = "api") -> dict:
@@ -50,11 +54,55 @@ def test_absent_window_uses_the_v1_schema_default():
     assert _slo(r, "availability")["spec"]["timeWindow"] == [{"duration": "30d", "isRolling": True}]
 
 
-def test_latency_percentiles_go_to_display_name_and_are_reported():
+def test_latency_highest_percentile_becomes_the_annotation_and_the_rest_are_reported():
     r = convert_opensrm_v1_to_v2(_v1({"latency": {"p50": "50ms", "p99": "200ms", "target": 0.99}}))
-    obj = _slo(r, "latency")["spec"]["objectives"][0]
+    doc = _slo(r, "latency")
+    obj = doc["spec"]["objectives"][0]
     assert obj["target"] == 0.99 and "p50 under 50ms" in obj["displayName"] and "p99 under 200ms" in obj["displayName"]
-    assert [f.path for f in r.unmapped] == ["spec.slos.latency.p50", "spec.slos.latency.p99"]
+    assert doc["metadata"]["annotations"] == {_ANNOTATION: "200ms"}
+    assert [(f.path, f.reason, f.kind) for f in r.unmapped] == [
+        ("spec.slos.latency.p50", _PERCENTILE_WHY, "dropped")]
+    (slo,) = parse_opensrm_v2(r.manifest).slos
+    assert (slo.slo_type, slo.threshold_ms) == ("latency", 200.0)
+
+
+def test_highest_percentile_is_by_rank_not_by_document_order():
+    # p99 written before p50: the bound is still p99's, and p50 is the one dropped.
+    r = convert_opensrm_v1_to_v2(_v1({"latency": {"target": 0.99, "p99": "200ms", "p50": "50ms"}}))
+    assert _slo(r, "latency")["metadata"]["annotations"] == {_ANNOTATION: "200ms"}
+    assert [f.path for f in r.unmapped] == ["spec.slos.latency.p50"]
+
+
+@pytest.mark.parametrize("key, cfg, bound, threshold_ms", [
+    ("latency", {"target": 0.99, "p999": "1s", "p95": "100ms"}, "1s", 1000.0),
+    ("duration", {"target": 0.95, "p95": "45m"}, "45m", 2_700_000.0),
+    ("query_latency", {"target": 0.99, "p50": "5ms", "p99": "10ms"}, "10ms", 10.0),
+])
+def test_each_latency_type_writes_its_highest_bound(key, cfg, bound, threshold_ms):
+    r = convert_opensrm_v1_to_v2(_v1({key: cfg}, stype="database"))
+    (doc,) = r.manifest["spec"]["slo"]
+    assert doc["metadata"]["annotations"] == {_ANNOTATION: bound}
+    (slo,) = parse_opensrm_v2(r.manifest).slos
+    assert (slo.slo_type, slo.threshold_ms) == ("latency", threshold_ms)
+
+
+def test_latency_without_a_percentile_writes_no_annotation():
+    r = convert_opensrm_v1_to_v2(_v1({"latency": {"target": 0.99}}))
+    assert "annotations" not in _slo(r, "latency")["metadata"]
+    (slo,) = parse_opensrm_v2(r.manifest).slos
+    assert (slo.slo_type, slo.threshold_ms) == ("latency", None)
+
+
+@pytest.mark.parametrize("bound", ["0ms", "00s"])
+def test_a_zero_highest_bound_is_refused(bound):
+    # CORE §4.2.1: the bound MUST be greater than zero.
+    with pytest.raises(OpenSRMV1MigrationError, match="greater than zero"):
+        convert_opensrm_v1_to_v2(_v1({"latency": {"target": 0.99, "p50": "5ms", "p99": bound}}))
+
+
+def test_a_bound_too_large_to_represent_is_a_migration_error():
+    with pytest.raises(OpenSRMV1MigrationError, match=r"spec\.slos\.latency\.p99: duration too large"):
+        convert_opensrm_v1_to_v2(_v1({"latency": {"target": 0.99, "p99": "9" * 400 + "ms"}}))
 
 
 @pytest.mark.parametrize("key, expected_type", [
@@ -148,9 +196,9 @@ def test_unconvertible_reasons_are_the_specific_ones(key, cfg, reason):
 
 
 def test_keys_after_target_in_a_classical_slo_are_all_reported_in_order():
-    r = convert_opensrm_v1_to_v2(_v1({"latency": {"target": 0.99, "p99": "200ms", "bogus": 1}}))
+    r = convert_opensrm_v1_to_v2(_v1({"latency": {"target": 0.99, "p50": "50ms", "bogus": 1, "p99": "200ms"}}))
     assert [(f.path, f.reason) for f in r.unmapped] == [
-        ("spec.slos.latency.p99", _PERCENTILE_WHY),
+        ("spec.slos.latency.p50", _PERCENTILE_WHY),
         ("spec.slos.latency.bogus", "not part of the opensrm/v1 schema"),
     ]
 

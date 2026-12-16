@@ -164,6 +164,26 @@ def duration_seconds(value: str) -> float:
     raise AssertionError(f"unreachable: is_duration accepted {value!r}")  # pragma: no cover
 
 
+def duration_milliseconds(value: str) -> float:
+    """Convert a Duration string such as ``"300ms"`` to milliseconds, as a float.
+
+    The same input contract and errors as duration_seconds. Computed from the
+    integer, not as ``duration_seconds(value) * 1000``: that goes through a
+    float fraction, and ``"1001ms"`` would come back as 1000.9999999999999.
+    """
+    if not is_duration(value):
+        raise ValueError(
+            f"not a duration such as '300ms' (<integer><ms|s|m|h|d|w>): {value!r}"
+        )
+    for unit, (numerator, denominator) in _DURATION_SECONDS.items():
+        if value.endswith(unit):
+            try:
+                return int(value[: -len(unit)]) * numerator * 1000 / denominator
+            except (OverflowError, ValueError) as exc:
+                raise ValueError(f"duration too large to represent: {value!r}") from exc
+    raise AssertionError(f"unreachable: is_duration accepted {value!r}")  # pragma: no cover
+
+
 def _ratio(name: str, value: object, what: str = "bound") -> float:
     """Validate a schema Ratio (``type: number``, 0..1); return it as a float.
 
