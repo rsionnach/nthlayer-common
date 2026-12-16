@@ -226,6 +226,10 @@ def _parse_openslo_document(data: dict[str, Any]) -> SLODefinition:
                 f"OpenSLO '{name}': the indicator's query must be a string, "
                 f"not {shape(indicator_query)}"
             )
+        if threshold is not None and not ratio:
+            # OpenSLO needs op and value on a thresholdMetric objective,
+            # whatever the type; only the custom path checked it before.
+            _check_threshold_objective(name, objective)
         slo_type = "latency"
     else:
         # Infer slo_type from the objective/indicator shape

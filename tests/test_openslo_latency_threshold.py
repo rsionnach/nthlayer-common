@@ -23,6 +23,7 @@ from nthlayer_common.manifest.openslo.parser import (
     OpenSLOParseError,
     parse_openslo_slos,
 )
+from nthlayer_common.manifest.thresholds import duration_milliseconds
 
 OPENSRM = opensrm_spec_dir()
 V2_EXAMPLES = OPENSRM / "spec" / "v2" / "examples"
@@ -132,6 +133,57 @@ def test_a_refd_document_is_checked_on_load(tmp_path: Path):
     assert slo.threshold_ms == 250.0
     with pytest.raises(OpenSLOParseError, match="greater than zero"):
         parse_openslo_slos([{"$ref": "./slos/bad.yaml"}], base_dir=tmp_path)
+
+
+@pytest.mark.parametrize("query", [5, ["a"], {"q": "x"}])
+def test_an_annotated_slo_with_a_non_string_query_is_refused(query):
+    doc = _slo(annotations={LATENCY_THRESHOLD_ANNOTATION: "300ms"},
+               indicator={"metadata": {"name": "q"}, "spec": {"query": query}})
+    with pytest.raises(OpenSLOParseError, match="query must be a string"):
+        _parse(doc)
+
+
+_THRESHOLD_METRIC = {
+    "metadata": {"name": "checkout-p99"},
+    "spec": {"thresholdMetric": {"metricSource": {"type": "Prometheus", "spec": {
+        "query": "histogram_quantile(0.99, sum(rate(http_request_duration_seconds_bucket[5m])) by (le))"}}}},
+}
+
+
+@pytest.mark.parametrize("objective", [
+    {"displayName": "p99 under 300ms", "target": 0.99},                           # no op or value
+    {"displayName": "p99 under 300ms", "target": 0.99, "op": "bogus", "value": 0.3},
+    {"displayName": "p99 under 300ms", "target": 0.99, "op": "lte", "value": "0.3"},
+])
+def test_an_annotated_threshold_metric_still_needs_op_and_value(objective):
+    # OpenSLO v1 (tests/fixtures/openslo/threshold-metric-v1.md): a thresholdMetric
+    # objective needs op and value, whatever NthLayer types the SLO as.
+    doc = _slo(annotations={LATENCY_THRESHOLD_ANNOTATION: "300ms"}, indicator=_THRESHOLD_METRIC)
+    doc["spec"]["objectives"] = [objective]
+    with pytest.raises(OpenSLOParseError, match="thresholdMetric"):
+        _parse(doc)
+    objective = {**objective, "op": "lte", "value": 0.3}
+    doc["spec"]["objectives"] = [objective]
+    assert _parse(doc).threshold_ms == 300.0
+
+
+@pytest.mark.parametrize("value, ms", [
+    ("1ms", 1.0), ("7ms", 7.0), ("999ms", 999.0), ("3s", 3000.0), ("2m", 120_000.0),
+    ("1h", 3_600_000.0), ("1d", 86_400_000.0), ("1w", 604_800_000.0), ("0ms", 0.0),
+])
+def test_duration_milliseconds_is_exact(value, ms):
+    assert duration_milliseconds(value) == ms
+
+
+@pytest.mark.parametrize("value", ["", "ms", "1.5s", "1 s", "1min", "-1s", "²s", 5, True, None])
+def test_duration_milliseconds_refuses_what_is_not_a_duration(value):
+    with pytest.raises(ValueError, match="not a duration"):
+        duration_milliseconds(value)
+
+
+def test_duration_milliseconds_refuses_a_value_too_large():
+    with pytest.raises(ValueError, match="too large"):
+        duration_milliseconds("9" * 400 + "ms")
 
 
 # The spec's own annotated examples (opensrm spec/v2/examples), with the bound
