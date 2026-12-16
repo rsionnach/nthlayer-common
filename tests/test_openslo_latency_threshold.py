@@ -168,7 +168,9 @@ def test_an_annotated_threshold_metric_still_needs_op_and_value(objective):
 
 
 @pytest.mark.parametrize("value, ms", [
-    ("1ms", 1.0), ("7ms", 7.0), ("999ms", 999.0), ("3s", 3000.0), ("2m", 120_000.0),
+    # 1001ms is the first whole-ms value that a round trip through seconds
+    # (1001 / 1000 * 1000) gets wrong: 1000.9999999999999.
+    ("1ms", 1.0), ("7ms", 7.0), ("999ms", 999.0), ("1001ms", 1001.0), ("3s", 3000.0), ("2m", 120_000.0),
     ("1h", 3_600_000.0), ("1d", 86_400_000.0), ("1w", 604_800_000.0), ("0ms", 0.0),
 ])
 def test_duration_milliseconds_is_exact(value, ms):

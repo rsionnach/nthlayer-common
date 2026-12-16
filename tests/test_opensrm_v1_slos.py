@@ -101,8 +101,98 @@ def test_a_zero_highest_bound_is_refused(bound):
 
 
 def test_a_bound_too_large_to_represent_is_a_migration_error():
-    with pytest.raises(OpenSRMV1MigrationError, match="too large"):
+    with pytest.raises(OpenSRMV1MigrationError, match=r"spec\.slos\.latency\.p99: duration too large"):
         convert_opensrm_v1_to_v2(_v1({"latency": {"target": 0.99, "p99": "9" * 400 + "ms"}}))
+
+
+@pytest.mark.parametrize("key, expected_type", [
+    ("duration", "latency"), ("query_latency", "latency"),
+    ("connection_availability", "availability"),
+])
+def test_other_converted_types_parse_as_intended(key, expected_type):
+    r = convert_opensrm_v1_to_v2(_v1({key: {"target": 0.99}}, stype="database"))
+    (slo,) = parse_opensrm_v2(r.manifest).slos
+    assert slo.slo_type == expected_type
+
+
+@pytest.mark.parametrize("key, cfg", [
+    ("throughput", {"target": 1000, "unit": "rps"}),
+    ("success_rate", {"target": 0.995}),
+    ("processing_time", {"target": 0.95, "p95": "5m"}),
+    ("lag", {"max_seconds": 60, "target": 0.99}),
+    ("schedule_adherence", {"max_delay": "10m"}),
+    ("data_freshness", {"max_age": "2h"}),
+    ("replication_lag", {"max_lag": "1s"}),
+])
+def test_unconvertible_slo_types_are_reported_not_dropped(key, cfg):
+    r = convert_opensrm_v1_to_v2(_v1({key: cfg}, stype="batch"))
+    assert "slo" not in r.manifest["spec"]
+    assert [f.path for f in r.unmapped] == [f"spec.slos.{key}"]
+
+
+def test_custom_is_reported_and_openslo_paths_become_refs():
+    r = convert_opensrm_v1_to_v2(_v1({"custom": [{"name": "x"}], "openslo": [{"path": "slos/a.yaml"}]}))
+    assert r.manifest["spec"]["slo"] == [{"$ref": "slos/a.yaml"}]
+    assert [f.path for f in r.unmapped] == ["spec.slos.custom"]
+
+
+@pytest.mark.parametrize("cfg, match", [
+    ({"target": 1.5}, "target"), ({"target": "0.99"}, "target"), ({"target": True}, "target"),
+    ({"target": 0.99, "window": "30 days"}, "window"), ({}, "target"),
+])
+def test_malformed_converted_slos_raise(cfg, match):
+    with pytest.raises(OpenSRMV1MigrationError, match=match):
+        convert_opensrm_v1_to_v2(_v1({"availability": cfg}))
+
+
+def test_a_type_hint_word_in_the_service_name_raises_instead_of_mistyping():
+    # "error-tracker-availability" would be typed error_rate by the parser.
+    with pytest.raises(OpenSRMV1MigrationError, match="error-tracker-availability"):
+        convert_opensrm_v1_to_v2(_v1({"availability": {"target": 0.999}}, name="error-tracker"))
+
+
+@pytest.mark.parametrize("value", [{"path": "a.yaml"}, None, "a.yaml"])
+def test_openslo_must_be_a_list(value):
+    with pytest.raises(OpenSRMV1MigrationError, match=r"spec\.slos\.openslo"):
+        convert_opensrm_v1_to_v2(_v1({"openslo": value}))
+
+
+def test_openslo_item_extra_keys_are_reported():
+    r = convert_opensrm_v1_to_v2(_v1({"openslo": [{"path": "a.yaml", "inline": 1}]}))
+    assert r.manifest["spec"]["slo"] == [{"$ref": "a.yaml"}]
+    assert [(f.path, f.reason) for f in r.unmapped] == [
+        ("spec.slos.openslo[0].inline", "not part of the opensrm/v1 schema")]
+
+
+@pytest.mark.parametrize("name", ["rps-svc", "latency-svc"])
+def test_other_type_hint_words_in_service_name_raise(name):
+    with pytest.raises(OpenSRMV1MigrationError, match=f"{name}-availability"):
+        convert_opensrm_v1_to_v2(_v1({"availability": {"target": 0.999}}, name=name))
+
+
+# Literal reasons, checked against the pnmv design §4 table. Each fixture is
+# shaped by its v1 schema definition: ThroughputSLO {target, unit},
+# SuccessRateSLO {target}, ProcessingTimeSLO {target, p50|p90|p95|p99},
+# LagSLO {max_seconds, target}, ScheduleAdherenceSLO {max_delay},
+# DataFreshnessSLO {max_age}, ReplicationLagSLO {max_lag}, custom [{name, target}].
+@pytest.mark.parametrize("key, cfg, reason", [
+    ("throughput", {"target": 1000, "unit": "rps"},
+     "v1 declares a rate (e.g. 1000 rps); an OpenSLO objective needs a ratio target (AUTHORING §7.3)"),
+    ("success_rate", {"target": 0.995}, "NthLayer's v2 parser cannot infer this SLO's type"),
+    ("processing_time", {"target": 0.95, "p95": "5m"}, "NthLayer's v2 parser cannot infer this SLO's type"),
+    ("lag", {"max_seconds": 60, "target": 0.99}, "NthLayer's v2 parser cannot infer this SLO's type"),
+    ("schedule_adherence", {"max_delay": "10m"},
+     "maximum-only SLO (max_delay) with no target; an OpenSLO objective needs one"),
+    ("data_freshness", {"max_age": "2h"},
+     "maximum-only SLO (max_age) with no target; an OpenSLO objective needs one"),
+    ("replication_lag", {"max_lag": "1s"},
+     "maximum-only SLO (max_lag) with no target; an OpenSLO objective needs one"),
+    ("custom", [{"name": "queue-depth", "target": 100}],
+     "a v1 custom SLO declares no indicator, which a v2 (OpenSLO) SLO needs"),
+])
+def test_unconvertible_reasons_are_the_specific_ones(key, cfg, reason):
+    r = convert_opensrm_v1_to_v2(_v1({key: cfg}, stype="batch"))
+    assert [(f.path, f.reason) for f in r.unmapped] == [(f"spec.slos.{key}", reason)]
 
 
 def test_keys_after_target_in_a_classical_slo_are_all_reported_in_order():

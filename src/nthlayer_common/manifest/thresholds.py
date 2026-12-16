@@ -169,7 +169,7 @@ def duration_milliseconds(value: str) -> float:
 
     The same input contract and errors as duration_seconds. Computed from the
     integer, not as ``duration_seconds(value) * 1000``: that goes through a
-    float fraction, and ``"7ms"`` would come back as 7.000000000000001.
+    float fraction, and ``"1001ms"`` would come back as 1000.9999999999999.
     """
     if not is_duration(value):
         raise ValueError(
