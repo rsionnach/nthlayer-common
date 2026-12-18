@@ -2,6 +2,7 @@
 
 from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
 
 from nthlayer_common.errors import ProviderError
@@ -112,9 +113,34 @@ class TestPrometheusProvider:
         p = PrometheusProvider("http://localhost:9090")
         assert p.name == "prometheus"
 
-    def test_strips_trailing_slash(self):
+    async def test_strips_trailing_slash(self, monkeypatch):
+        # Observed on the wire (opensrm-sbo0): a query against a URL given
+        # with a trailing slash goes to /api/v1/query, not //api/v1/query.
+        # The response body is the Prometheus HTTP API's success envelope.
+        sent: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            sent.append(request)
+            return httpx.Response(
+                200, json={"status": "success", "data": {"resultType": "vector", "result": []}}
+            )
+
+        real_client = httpx.AsyncClient
+        monkeypatch.setattr(
+            "nthlayer_common.providers.prometheus.httpx.AsyncClient",
+            lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs),
+        )
         p = PrometheusProvider("http://localhost:9090/")
-        assert p._base_url == "http://localhost:9090"
+        try:
+            await p.query("up")
+        finally:
+            await p.aclose()
+        (request,) = sent
+        assert (request.url.host, request.url.port, request.url.path) == (
+            "localhost",
+            9090,
+            "/api/v1/query",
+        )
 
     def test_default_user_agent(self):
         assert "nthlayer" in DEFAULT_USER_AGENT
