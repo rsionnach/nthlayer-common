@@ -14,7 +14,7 @@ and without one, the naive form a pre-z3uh writer could store.
 
 import json
 import sqlite3
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone, tzinfo
 
 import pytest
 
@@ -54,6 +54,53 @@ def _wire(created_at: str) -> dict:
 def test_construction_refuses_a_naive_timestamp():
     with pytest.raises(ValueError, match="timezone-aware"):
         _verdict(datetime(2026, 12, 18, 9, 0))
+
+
+class _NoOffset(tzinfo):
+    """A tzinfo that gives no offset: Python counts the datetime as naive."""
+
+    def utcoffset(self, dt):
+        return None
+
+    def dst(self, dt):
+        return None
+
+    def tzname(self, dt):
+        return None
+
+
+def test_construction_refuses_a_tzinfo_with_no_offset():
+    with pytest.raises(ValueError, match="timezone-aware"):
+        _verdict(datetime(2026, 12, 18, 9, 0, tzinfo=_NoOffset()))
+
+
+@pytest.mark.parametrize(
+    "timestamp",
+    [
+        datetime.min.replace(tzinfo=timezone(timedelta(hours=1))),
+        datetime.max.replace(tzinfo=timezone(timedelta(hours=-1))),
+    ],
+)
+def test_construction_refuses_an_offset_with_no_utc_equivalent(timestamp):
+    with pytest.raises(ValueError, match="cannot be expressed in UTC"):
+        _verdict(timestamp)
+
+
+@pytest.mark.parametrize(
+    "created_at", ["0001-01-01T00:00:00+01:00", "9999-12-31T23:59:59-01:00"]
+)
+def test_from_dict_refuses_an_offset_with_no_utc_equivalent(created_at):
+    with pytest.raises(ValueError, match="'created_at'.*cannot be expressed in UTC"):
+        from_dict(_wire(created_at))
+
+
+def test_memory_store_put_refuses_a_timestamp_made_naive_after_construction():
+    verdict = _verdict(datetime(2026, 12, 18, 9, 0, tzinfo=UTC))
+    verdict.timestamp = datetime(2026, 12, 18, 9, 0)
+    store = MemoryStore()
+    with pytest.raises(ValueError, match="timezone-aware"):
+        store.put(verdict)
+    assert store.get(VERDICT_ID) is None
 
 
 def test_to_dict_refuses_a_timestamp_made_naive_after_construction():

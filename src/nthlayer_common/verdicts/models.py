@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import Any, NamedTuple
 
@@ -280,12 +280,23 @@ class Verdict:
         and a naive value raises TypeError there (opensrm-z3uh). Refused at
         write, not read, as the decision fields are (opensrm-he37): ``from_dict``
         reads a naive value already stored as UTC, so old rows stay readable.
-        Any aware offset is accepted; it compares correctly with UTC.
+        Any aware offset is accepted; it compares correctly with UTC. Naive is
+        Python's definition, ``utcoffset() is None``: a tzinfo that returns no
+        offset is naive too. An offset that cannot be expressed in UTC (one at
+        the datetime limits) is refused, as from_dict could not read it back.
         """
-        if isinstance(self.timestamp, datetime) and self.timestamp.tzinfo is None:
+        if not isinstance(self.timestamp, datetime):
+            return
+        if self.timestamp.utcoffset() is None:
             raise ValueError(
                 f"timestamp must be timezone-aware (got naive {self.timestamp.isoformat()})"
             )
+        try:
+            self.timestamp.astimezone(UTC)
+        except OverflowError as e:
+            raise ValueError(
+                f"timestamp {self.timestamp.isoformat()} cannot be expressed in UTC ({e})"
+            ) from e
 
     def _check_decision_fields(self) -> None:
         """Refuse a decision_id that is not a non-empty string, or relations

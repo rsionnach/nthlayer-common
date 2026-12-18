@@ -168,11 +168,16 @@ def from_dict(data: dict) -> Verdict:
     # Construction refuses a naive timestamp (opensrm-z3uh); a row stored
     # before that refusal is read as UTC rather than made unreadable, and an
     # aware offset is normalised to UTC.
-    timestamp = (
-        timestamp.replace(tzinfo=UTC)
-        if timestamp.tzinfo is None
-        else timestamp.astimezone(UTC)
-    )
+    try:
+        timestamp = (
+            timestamp.replace(tzinfo=UTC)
+            if timestamp.utcoffset() is None
+            else timestamp.astimezone(UTC)
+        )
+    except OverflowError as e:
+        raise ValueError(
+            f"Invalid datetime in 'created_at': {raw_ts!r} cannot be expressed in UTC ({e})"
+        ) from e
 
     producer_data = data["producer"]
     producer = Producer(

@@ -148,6 +148,10 @@ class MemoryStore(VerdictStore):
         self._lock = threading.Lock()
 
     def put(self, verdict: Verdict) -> None:
+        # The write-time timestamp check to_dict runs for the SQLite store: a
+        # verdict made naive after construction would raise in expire()
+        # (opensrm-z3uh).
+        verdict._check_timestamp()
         with self._lock:
             self._verdicts[verdict.id] = verdict
 
