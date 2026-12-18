@@ -196,8 +196,8 @@ def test_exported_from_the_manifest_package():
 # A1 §4.5: the outcomes judgment SLO counts decisions whose outcome is correct
 # or incorrect; one awaiting its outcome, or resolved indeterminate, is in
 # neither count. Read from the collector's counter of nthlayer.outcome events
-# (N5). Fixtures: spec/v2/examples/judgment-slos/04-outcomes.yaml, whose
-# metadata.name is the series' service label (N3).
+# (N5). The service is copied from spec/v2/examples/judgment-slos/
+# 04-outcomes.yaml's metadata.name, the series' service label (N3).
 
 OUTCOMES_SERVICE = "remediation-agent-outcomes"
 OUTCOMES_WINDOW = "30d"
@@ -211,6 +211,10 @@ RESOLVED = (
 )
 
 
+# A1 §4.3's attribute table columns: Attribute, Type, Req., Description.
+_VALUES_COLUMN = 3
+
+
 def _outcome_value_row() -> list[str]:
     """A1 §4.3's attribute row for nthlayer.outcome.value."""
     text = _ADDENDUM.read_text(encoding="utf-8")
@@ -221,7 +225,7 @@ def _outcome_value_row() -> list[str]:
 
 def test_outcome_values_are_the_addendum_values():
     # The matchers name A1 §4.3's values; indeterminate is the one left out.
-    values = _outcome_value_row()[3]
+    values = _outcome_value_row()[_VALUES_COLUMN]
     assert "`correct`, `incorrect`, `indeterminate`" in values
 
 

@@ -25,9 +25,10 @@ outcomes (opensrm-90xp, Rob 2026-12-18) is A1 §4.5's ratio: incorrect
 outcomes over correct or incorrect ones, so a decision still awaiting its
 outcome, or resolved ``indeterminate``, is in neither count. It reads the
 collector's OUTCOMES_SERIES, which counts ``nthlayer.outcome`` events, not
-decisions (N5): a decision whose outcome was corrected counts once per
-event, and a late join cannot be applied, until the decision/outcome join
-exists (opensrm-r860). A consumer must report those as unknown, never as 0.
+decisions (N5). Until the decision/outcome join exists (opensrm-r860), a
+decision whose outcome was corrected counts once per outcome event, and an
+outcome cannot be matched to its decision's labels (a late join). A consumer
+must report those as unknown, never as 0.
 """
 
 from __future__ import annotations
@@ -66,7 +67,7 @@ class JudgmentRatio:
     ``label`` (N3's ``service``) equal to the manifest's metadata.name, and
     each term by its own matchers as well (none by default). The builders
     select on these fields. The numerator counts the bad events, so the
-    value is a rate and the SLI is its inverse."""
+    value is a rate and the SLI is one minus it."""
 
     numerator: str
     denominator: str
@@ -155,9 +156,9 @@ def judgment_ratio_terms(kind: str, service: str, window: str) -> tuple[str, str
 def guarded_ratio(numerator: str, denominator: str) -> str:
     """``numerator / (denominator > 0)``: the judgment ratio's division.
 
-    ``> 0`` drops a zero denominator, so a window with no decisions gives no
-    sample (no data) rather than 0/0 = NaN; a missing denominator gives no
-    sample too. Takes any two expressions: the raw terms, or the series a
+    ``> 0`` drops a zero denominator, so a window with no denominator events
+    (decisions, or resolved outcomes) gives no sample (no data) rather than
+    0/0 = NaN; a missing denominator gives no sample too. Takes any two expressions: the raw terms, or the series a
     recording rule wrote them to.
     """
     return f"{numerator} / ({denominator} > 0)"
