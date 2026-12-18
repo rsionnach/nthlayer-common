@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import asdict
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from nthlayer_common.verdicts.models import (
@@ -49,9 +49,12 @@ def to_dict(verdict: Verdict) -> dict:
 
     Raises ValueError when ``decision_id`` or ``relations`` was set, after
     construction, to a value construction refuses: the verdict is refused
-    here rather than stored where ``from_dict`` may refuse it.
+    here rather than stored where ``from_dict`` may refuse it. Also raises
+    ValueError for a timestamp that is naive or has no UTC equivalent
+    (opensrm-z3uh).
     """
     try:
+        verdict._check_timestamp()
         verdict._check_decision_fields()
     except ValueError as refusal:
         # Name the verdict: at write time the caller may be a store or a
@@ -164,6 +167,19 @@ def from_dict(data: dict) -> Verdict:
     timestamp = _parse_datetime(raw_ts, "created_at")
     if timestamp is None:
         raise ValueError("Field 'created_at' must not be null")
+    # Construction refuses a naive timestamp (opensrm-z3uh); a row stored
+    # before that refusal is read as UTC rather than made unreadable, and an
+    # aware offset is normalised to UTC.
+    try:
+        timestamp = (
+            timestamp.replace(tzinfo=UTC)
+            if timestamp.utcoffset() is None
+            else timestamp.astimezone(UTC)
+        )
+    except OverflowError as e:
+        raise ValueError(
+            f"Invalid datetime in 'created_at': {raw_ts!r} cannot be expressed in UTC ({e})"
+        ) from e
 
     producer_data = data["producer"]
     producer = Producer(
