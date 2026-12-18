@@ -6,6 +6,7 @@ import nthlayer_common.manifest as manifest
 from nthlayer_common.manifest.judgment_series import (
     DECISION_CONFIDENCE_SERIES,
     DECISIONS_SERIES,
+    OUTCOMES_SERIES,
     REVERSALS_SERIES,
 )
 
@@ -14,6 +15,7 @@ from nthlayer_common.manifest.judgment_series import (
 _QUANTITY = {
     "Decisions": DECISIONS_SERIES,
     "Reversals": REVERSALS_SERIES,
+    "Outcomes": OUTCOMES_SERIES,
     "Decision confidence": DECISION_CONFIDENCE_SERIES,
 }
 
@@ -28,6 +30,7 @@ def test_kinds_are_the_addendum_kinds():
     assert {q: _addendum_kinds()[q] for q in _QUANTITY} == {
         "Decisions": "counter",
         "Reversals": "counter",
+        "Outcomes": "counter",
         "Decision confidence": "gauge",
     }
 
@@ -46,8 +49,12 @@ def test_every_name_uses_the_nthlayer_prefix():
 
 
 def test_exported_from_the_manifest_package():
-    for attr in ("DECISIONS_SERIES", "REVERSALS_SERIES", "DECISION_CONFIDENCE_SERIES"):
+    for attr in (
+        "DECISIONS_SERIES", "REVERSALS_SERIES", "OUTCOMES_SERIES",
+        "OUTCOME_VALUE_LABEL", "DECISION_CONFIDENCE_SERIES",
+    ):
         assert attr in manifest.__all__
     assert manifest.DECISIONS_SERIES is DECISIONS_SERIES
     assert manifest.REVERSALS_SERIES is REVERSALS_SERIES
+    assert manifest.OUTCOMES_SERIES is OUTCOMES_SERIES
     assert manifest.DECISION_CONFIDENCE_SERIES is DECISION_CONFIDENCE_SERIES

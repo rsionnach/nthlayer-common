@@ -8,12 +8,13 @@ Fixtures follow spec/v2/AUTHORING.md §4's judgment_slo example
 import pytest
 import yaml
 from test_judgment_series import _QUANTITY
-from test_threshold_series import _addendum_kinds
+from test_threshold_series import _ADDENDUM, _addendum_kinds
 
 import nthlayer_common.manifest as manifest
 from nthlayer_common.manifest import V2_JUDGMENT_SLO_TYPES, load_manifest
 from nthlayer_common.manifest.judgment_series import (
     JUDGMENT_RATIOS,
+    OUTCOME_VALUE_LABEL,
     JudgmentRatio,
     guarded_ratio,
     judgment_ratio_query,
@@ -33,7 +34,7 @@ def test_every_kind_is_a_v2_judgment_slo_type():
 
 def test_the_kinds_with_rules():
     # high_confidence_failure stays out until opensrm-9v3o moves it to §4.5.
-    assert set(JUDGMENT_RATIOS) == {"reversal_rate"}
+    assert set(JUDGMENT_RATIOS) == {"reversal_rate", "outcomes"}
 
 
 def test_reversal_rate_is_reversals_over_decisions_by_service():
@@ -188,3 +189,76 @@ def test_exported_from_the_manifest_package():
     assert manifest.window_increase is window_increase
     assert manifest.JudgmentRatio is JudgmentRatio
     assert manifest.guarded_ratio is guarded_ratio
+
+
+# --- outcomes (opensrm-90xp) ---------------------------------------------------
+#
+# A1 §4.5: the outcomes judgment SLO counts decisions whose outcome is correct
+# or incorrect; one awaiting its outcome, or resolved indeterminate, is in
+# neither count. Read from the collector's counter of nthlayer.outcome events
+# (N5). Fixtures: spec/v2/examples/judgment-slos/04-outcomes.yaml's service.
+
+OUTCOMES_SERVICE = "remediation-agent"
+OUTCOMES_WINDOW = "30d"
+INCORRECT = (
+    'sum(increase(nthlayer_outcomes_total'
+    '{service="remediation-agent",outcome_value="incorrect"}[30d]))'
+)
+RESOLVED = (
+    'sum(increase(nthlayer_outcomes_total'
+    '{service="remediation-agent",outcome_value=~"correct|incorrect"}[30d]))'
+)
+
+
+def _outcome_value_row() -> list[str]:
+    """A1 §4.3's attribute row for nthlayer.outcome.value."""
+    text = _ADDENDUM.read_text(encoding="utf-8")
+    rows = [line for line in text.splitlines() if line.startswith("| `nthlayer.outcome.value`")]
+    assert len(rows) == 1, f"one nthlayer.outcome.value row expected in {_ADDENDUM}"
+    return [c.strip() for c in rows[0].strip("|").split("|")]
+
+
+def test_outcome_values_are_the_addendum_values():
+    # The matchers name A1 §4.3's values; indeterminate is the one left out.
+    values = _outcome_value_row()[3]
+    assert "`correct`, `incorrect`, `indeterminate`" in values
+
+
+def test_the_outcome_label_is_n3s_name_for_the_attribute():
+    # N3: the attribute without the nthlayer. prefix, dots as underscores.
+    attribute = _outcome_value_row()[0].strip("`")
+    assert attribute.removeprefix("nthlayer.").replace(".", "_") == OUTCOME_VALUE_LABEL
+
+
+def test_outcomes_is_incorrect_over_resolved_outcomes():
+    assert JUDGMENT_RATIOS["outcomes"] == JudgmentRatio(
+        numerator=_QUANTITY["Outcomes"],
+        denominator=_QUANTITY["Outcomes"],
+        label="service",
+        numerator_matchers=(("outcome_value", "=", "incorrect"),),
+        denominator_matchers=(("outcome_value", "=~", "correct|incorrect"),),
+    )
+
+
+def test_outcomes_query():
+    assert judgment_ratio_query("outcomes", OUTCOMES_SERVICE, OUTCOMES_WINDOW) == (
+        f"({INCORRECT} or (0 * {RESOLVED})) / ({RESOLVED} > 0)"
+    )
+
+
+def test_reversal_rate_has_no_matchers():
+    # Its queries are byte for byte what they were before matchers existed.
+    ratio = JUDGMENT_RATIOS["reversal_rate"]
+    assert (ratio.numerator_matchers, ratio.denominator_matchers) == ((), ())
+
+
+def test_a_matcher_value_is_escaped_like_the_service():
+    assert window_increase("s", SERVICE, WINDOW, matchers=(("l", "=", 'x"y\\z'),)) == (
+        'sum(increase(s{service="refund-approver",l="x\\"y\\\\z"}[7d]))'
+    )
+
+
+@pytest.mark.parametrize("operator", ["!=", "!~", "==", ""])
+def test_a_matcher_operator_other_than_equal_or_match_is_refused(operator):
+    with pytest.raises(ValueError):
+        window_increase("s", SERVICE, WINDOW, matchers=(("l", operator, "v"),))
