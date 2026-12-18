@@ -20,6 +20,15 @@ terms from ``judgment_ratio_terms`` and divides the recorded series with
 same two pieces composed. So the two read the same quantity the same way.
 high_confidence_failure is not here: it still reads pre-A1 series, which
 differ between the two repos, until opensrm-9v3o moves it to §4.5.
+
+outcomes (opensrm-90xp, Rob 2026-12-18) is A1 §4.5's ratio: incorrect
+outcomes over correct or incorrect ones, so a decision still awaiting its
+outcome, or resolved ``indeterminate``, is in neither count. It reads the
+collector's OUTCOMES_SERIES, which counts ``nthlayer.outcome`` events, not
+decisions (N5). Until the decision/outcome join exists (opensrm-r860), a
+decision whose outcome was corrected counts once per outcome event, and an
+outcome cannot be matched to its decision's labels (a late join). A consumer
+must report those as unknown, never as 0.
 """
 
 from __future__ import annotations
@@ -29,6 +38,11 @@ from types import MappingProxyType
 
 from nthlayer_common.manifest.thresholds import duration_seconds
 
+# Outcomes: a counter of nthlayer.outcome events, labelled by the outcome's
+# value (OUTCOME_VALUE_LABEL, N3's name for nthlayer.outcome.value, whose
+# values A1 §4.3 lists as correct, incorrect and indeterminate).
+OUTCOMES_SERIES = "nthlayer_outcomes_total"
+OUTCOME_VALUE_LABEL = "outcome_value"
 # Decisions: a counter of nthlayer.decision events.
 DECISIONS_SERIES = "nthlayer_decisions_total"
 # Reversals: a counter of nthlayer.reversal events, its own series (not
@@ -40,27 +54,59 @@ REVERSALS_SERIES = "nthlayer_reversals_total"
 DECISION_CONFIDENCE_SERIES = "nthlayer_decision_confidence"
 
 
+# A label matcher on one term of a ratio: (label, operator, value), the
+# operator ``=`` or ``=~``. The value is a PromQL string, escaped when built.
+Matcher = tuple[str, str, str]
+_MATCH_OPERATORS = frozenset({"=", "=~"})
+
+
 @dataclass(frozen=True)
 class JudgmentRatio:
     """One judgment SLO kind's ratio: ``numerator`` events over
     ``denominator`` events in the SLO's window, both counters, selected by
-    ``label`` (N3's ``service``) equal to the manifest's metadata.name. The
-    builders select on this field."""
+    ``label`` (N3's ``service``) equal to the manifest's metadata.name, and
+    each term by its own matchers as well (none by default). The builders
+    select on these fields. The numerator counts the bad events, so the
+    value is a rate and the SLI is one minus it."""
 
     numerator: str
     denominator: str
     label: str = "service"
+    numerator_matchers: tuple[Matcher, ...] = ()
+    denominator_matchers: tuple[Matcher, ...] = ()
 
 
 # The judgment SLO kinds that have rules, keyed by spec.judgment_type (a v2
 # SLO's name is free-form). Read-only.
 JUDGMENT_RATIOS = MappingProxyType(
-    {"reversal_rate": JudgmentRatio(REVERSALS_SERIES, DECISIONS_SERIES)}
+    {
+        "reversal_rate": JudgmentRatio(REVERSALS_SERIES, DECISIONS_SERIES),
+        "outcomes": JudgmentRatio(
+            OUTCOMES_SERIES,
+            OUTCOMES_SERIES,
+            numerator_matchers=((OUTCOME_VALUE_LABEL, "=", "incorrect"),),
+            denominator_matchers=((OUTCOME_VALUE_LABEL, "=~", "correct|incorrect"),),
+        ),
+    }
 )
 
 
-def window_increase(series: str, service: str, window: str, *, label: str = "service") -> str:
+def _promql_string(value: str) -> str:
+    return value.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def window_increase(
+    series: str,
+    service: str,
+    window: str,
+    *,
+    label: str = "service",
+    matchers: tuple[Matcher, ...] = (),
+) -> str:
     """``sum(increase(series{label="service"}[window]))``: events in the window.
+
+    ``matchers`` add selectors after the service one, each value escaped as
+    ``service`` is; ValueError for an operator other than ``=`` or ``=~``.
 
     ``service`` is escaped as a PromQL string (backslash and double quote),
     so a name cannot close the selector. ``window`` must be a nonzero
@@ -79,8 +125,12 @@ def window_increase(series: str, service: str, window: str, *, label: str = "ser
         raise ValueError(f"service must be a non-empty printable string: {service!r}")
     if duration_seconds(window) <= 0:
         raise ValueError(f"window must be longer than zero: {window!r}")
-    value = service.replace("\\", "\\\\").replace('"', '\\"')
-    return f'sum(increase({series}{{{label}="{value}"}}[{window}]))'
+    selectors = [f'{label}="{_promql_string(service)}"']
+    for name, operator, value in matchers:
+        if operator not in _MATCH_OPERATORS:
+            raise ValueError(f"matcher operator must be = or =~: {operator!r}")
+        selectors.append(f'{name}{operator}"{_promql_string(value)}"')
+    return f'sum(increase({series}{{{",".join(selectors)}}}[{window}]))'
 
 
 def judgment_ratio_terms(kind: str, service: str, window: str) -> tuple[str, str]:
@@ -92,17 +142,23 @@ def judgment_ratio_terms(kind: str, service: str, window: str) -> tuple[str, str
     kind not in JUDGMENT_RATIOS; ValueError as for ``window_increase``.
     """
     ratio = JUDGMENT_RATIOS[kind]
-    denominator = window_increase(ratio.denominator, service, window, label=ratio.label)
-    numerator = window_increase(ratio.numerator, service, window, label=ratio.label)
+    denominator = window_increase(
+        ratio.denominator, service, window,
+        label=ratio.label, matchers=ratio.denominator_matchers,
+    )
+    numerator = window_increase(
+        ratio.numerator, service, window,
+        label=ratio.label, matchers=ratio.numerator_matchers,
+    )
     return f"({numerator} or (0 * {denominator}))", denominator
 
 
 def guarded_ratio(numerator: str, denominator: str) -> str:
     """``numerator / (denominator > 0)``: the judgment ratio's division.
 
-    ``> 0`` drops a zero denominator, so a window with no decisions gives no
-    sample (no data) rather than 0/0 = NaN; a missing denominator gives no
-    sample too. Takes any two expressions: the raw terms, or the series a
+    ``> 0`` drops a zero denominator, so a window with no denominator events
+    (decisions, or resolved outcomes) gives no sample (no data) rather than
+    0/0 = NaN; a missing denominator gives no sample too. Takes any two expressions: the raw terms, or the series a
     recording rule wrote them to.
     """
     return f"{numerator} / ({denominator} > 0)"
