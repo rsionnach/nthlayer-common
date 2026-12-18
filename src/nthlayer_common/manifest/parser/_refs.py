@@ -36,6 +36,18 @@ def _is_absolute(ref: str) -> bool:
     return PurePosixPath(ref).is_absolute() or PureWindowsPath(ref).is_absolute()
 
 
+def refuse_ref_siblings(item: dict[Any, Any], where: str, error: type[Exception]) -> None:
+    """Refuse a ``$ref`` item that carries any other key (CORE §4.1, §5.1).
+
+    Everything about the referenced SLO is in its document, so a key beside
+    ``$ref`` is refused rather than ignored or merged. Both the ``slo`` and
+    the ``judgment_slo`` loaders call this before opening the reference.
+    """
+    others = sorted(str(k) for k in item if k != "$ref")
+    if others:
+        raise error(f"{where}: a $ref item has no other keys, found {', '.join(others)}")
+
+
 def load_ref(
     ref: Any,
     base_dir: Path | None,

@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from nthlayer_common.manifest.models import SLODefinition
-from nthlayer_common.manifest.parser._refs import load_ref
+from nthlayer_common.manifest.parser._refs import load_ref, refuse_ref_siblings
 from nthlayer_common.manifest.parser._shapes import (
     require_iterable,
     require_mapping,
@@ -71,14 +71,21 @@ def parse_openslo_slos(
 
     Returns:
         list of SLODefinition instances
+
+    Raises:
+        OpenSLOParseError: among other things, for a $ref item that carries
+            any other key (CORE §4.1)
     """
     results = []
 
-    for entry in require_iterable(slo_list, "spec.slo", OpenSLOParseError):
+    for index, entry in enumerate(require_iterable(slo_list, "spec.slo", OpenSLOParseError)):
         if not isinstance(entry, dict):
             raise OpenSLOParseError(f"Expected dict in slo list, got {type(entry).__name__}")
 
         if "$ref" in entry:
+            # A sibling latency-threshold annotation, say, would otherwise be
+            # dropped without a word.
+            refuse_ref_siblings(entry, f"spec.slo[{index}]", OpenSLOParseError)
             ref_path = entry["$ref"]
             document = load_ref(ref_path, base_dir, ref_root, OpenSLOParseError)
             slo_def = _parse_openslo_document(document)
