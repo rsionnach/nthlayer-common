@@ -270,7 +270,22 @@ class Verdict:
     relations: list[Relation] = field(default_factory=list)
 
     def __post_init__(self) -> None:
+        self._check_timestamp()
         self._check_decision_fields()
+
+    def _check_timestamp(self) -> None:
+        """Refuse a naive timestamp, at construction and again by ``to_dict``.
+
+        Stores compare it with an aware ``datetime.now(UTC)`` in ``expire()``,
+        and a naive value raises TypeError there (opensrm-z3uh). Refused at
+        write, not read, as the decision fields are (opensrm-he37): ``from_dict``
+        reads a naive value already stored as UTC, so old rows stay readable.
+        Any aware offset is accepted; it compares correctly with UTC.
+        """
+        if isinstance(self.timestamp, datetime) and self.timestamp.tzinfo is None:
+            raise ValueError(
+                f"timestamp must be timezone-aware (got naive {self.timestamp.isoformat()})"
+            )
 
     def _check_decision_fields(self) -> None:
         """Refuse a decision_id that is not a non-empty string, or relations
