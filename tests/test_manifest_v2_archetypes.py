@@ -474,7 +474,10 @@ def _appended_slos(spec: dict) -> list[str]:
     illustrated rather than specified (AUTHORING §4.8), so nothing else
     checks that they resolve (opensrm-8ykh)."""
     overrides = ((spec.get("template") or {}).get("overrides") or {}).get("slo") or []
-    return [path for entry in overrides for path in entry.get("append") or []]
+    paths = [entry.get("append") or [] for entry in overrides]
+    # A string would be read one character at a time; CORE §9 writes a list.
+    assert all(isinstance(p, list) for p in paths), f"overrides.slo append is not a list: {paths}"
+    return [path for entry_paths in paths for path in entry_paths]
 
 
 def _openslo_refs() -> list[tuple[Path, str, str]]:
