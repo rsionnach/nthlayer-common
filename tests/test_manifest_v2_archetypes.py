@@ -469,7 +469,7 @@ def test_full_example_loads_with_its_refd_openslo_document():
     assert [s.name for s in classical] == ["payment-availability", "payment-latency-p99"]
 
 
-def _appended_slos(spec: dict) -> list[str]:
+def _appended_slo_paths(spec: dict) -> list[str]:
     """spec.template.overrides.slo[].append paths: CORE §9's example verb,
     illustrated rather than specified (AUTHORING §4.8), so nothing else
     checks that they resolve (opensrm-8ykh)."""
@@ -492,7 +492,9 @@ def _openslo_refs() -> list[tuple[Path, str, str]]:
     refs = []
     for path, document in documents.items():
         spec = document.get("spec") or {}
-        appended = _appended_slos(spec)
+        # overrides sit on the extending ServiceManifest (template.extends),
+        # never on a template (one level, CORE §9), so the owner is its own.
+        appended = _appended_slo_paths(spec)
         refs += [(path, ref, spec["service"]["name"]) for ref in appended]
         items = [i for i in spec.get("slo") or [] if isinstance(i, dict) and "$ref" in i]
         if not items:
@@ -514,7 +516,7 @@ def _openslo_refs() -> list[tuple[Path, str, str]]:
 
 
 _OPENSLO_REFS = _openslo_refs()
-assert _OPENSLO_REFS, "no spec.slo $ref found in the v2 examples"
+assert _OPENSLO_REFS, "no spec.slo $ref or overrides.slo append found in the v2 examples"
 # opensrm-b0uy added a document for each of these; the template's is only
 # reachable through the example that extends it. payment-latency-p99 is
 # template-extension.yaml's overrides.slo append (opensrm-8ykh).
