@@ -11,7 +11,7 @@ from __future__ import annotations
 import sys
 import warnings
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import structlog
 import yaml
@@ -690,9 +690,9 @@ def _parse_judgment_items(
             _reject_pre_3c_placement(index, item)
             slo = _judgment_slo_from_inline(item, service_name, where)
 
-        # Every builder sets judgment_type from _judgment_type, a str.
-        judgment_type = slo.judgment_type
-        assert judgment_type is not None
+        # A type narrowing, not a check: every builder sets judgment_type
+        # from _judgment_type, which returns a validated str.
+        judgment_type = cast(str, slo.judgment_type)
         if judgment_type in first_index_by_type:
             raise OpenSRMV2ParseError(
                 f"{where} repeats judgment_type '{judgment_type}' "

@@ -518,8 +518,9 @@ def test_refd_openslo_documents_belong_to_their_service_and_say_what_they_promis
 ):
     """Each spec.slo $ref names an OpenSLO v1 SLO (CORE §4.3) owned by the
     service that lists it, with an indicator to measure, and a target that
-    is the Ratio its displayName states (OpenSLO v1: objectives[].target is
-    a ratio in (0, 1])."""
+    matches the percent its displayName states. The document's
+    objectives[].target is a ratio in (0, 1] (OpenSLO v1); the parsed
+    SLODefinition holds it as a percent (0-100), so that is what is compared."""
     from nthlayer_common.manifest.openslo.parser import parse_openslo_slos
 
     (slo,) = parse_openslo_slos([{"$ref": ref}], base_dir=manifest.parent, ref_root=REF_ROOT)
