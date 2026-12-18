@@ -74,11 +74,19 @@ def parse_openslo_slos(
     """
     results = []
 
-    for entry in require_iterable(slo_list, "spec.slo", OpenSLOParseError):
+    for index, entry in enumerate(require_iterable(slo_list, "spec.slo", OpenSLOParseError)):
         if not isinstance(entry, dict):
             raise OpenSLOParseError(f"Expected dict in slo list, got {type(entry).__name__}")
 
         if "$ref" in entry:
+            # A $ref item carries no other key (CORE §4.1): everything about
+            # the SLO, its latency-threshold annotation included, is in the
+            # referenced document, so a sibling key is refused, not ignored.
+            others = sorted(str(k) for k in entry if k != "$ref")
+            if others:
+                raise OpenSLOParseError(
+                    f"spec.slo[{index}]: a $ref item has no other keys, found {', '.join(others)}"
+                )
             ref_path = entry["$ref"]
             document = load_ref(ref_path, base_dir, ref_root, OpenSLOParseError)
             slo_def = _parse_openslo_document(document)
