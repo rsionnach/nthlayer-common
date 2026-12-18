@@ -4,6 +4,28 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [5.24.0](https://github.com/rsionnach/nthlayer-common/compare/v5.23.0...v5.24.0) (2026-12-18)
+
+
+### Features
+
+* outcomes ratio in the judgment ratio contract (opensrm-90xp.1) ([12f6802](https://github.com/rsionnach/nthlayer-common/commit/12f68027e45325d2d53eb20e74b8e26315fdd613))
+
+
+### Bug Fixes
+
+* refuse keys beside a spec.slo $ref item (opensrm-ku6i) ([a42f495](https://github.com/rsionnach/nthlayer-common/commit/a42f4953fded9af081eb77dcb5857e7ece80cc5a))
+
+
+### Code Refactoring
+
+* cast judgment_type, fix OpenSLO test docstring (opensrm-13rb) ([196b7e9](https://github.com/rsionnach/nthlayer-common/commit/196b7e9e1a63addd2d9cdf638bc5d42b31f44a8e))
+
+
+### Documentation
+
+* fold in advisory wording notes (opensrm-90xp.1) ([1e33a0e](https://github.com/rsionnach/nthlayer-common/commit/1e33a0eefdec147c8ef6f189db79b7fdcc637b50))
+
 ## [5.23.0](https://github.com/rsionnach/nthlayer-common/compare/v5.22.1...v5.23.0) (2026-12-16)
 
 
