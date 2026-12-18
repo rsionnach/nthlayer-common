@@ -6,6 +6,7 @@ import nthlayer_common.manifest as manifest
 from nthlayer_common.manifest.judgment_series import (
     DECISION_CONFIDENCE_SERIES,
     DECISIONS_SERIES,
+    OUTCOME_VALUE_LABEL,
     OUTCOMES_SERIES,
     REVERSALS_SERIES,
 )
@@ -57,4 +58,5 @@ def test_exported_from_the_manifest_package():
     assert manifest.DECISIONS_SERIES is DECISIONS_SERIES
     assert manifest.REVERSALS_SERIES is REVERSALS_SERIES
     assert manifest.OUTCOMES_SERIES is OUTCOMES_SERIES
+    assert manifest.OUTCOME_VALUE_LABEL is OUTCOME_VALUE_LABEL
     assert manifest.DECISION_CONFIDENCE_SERIES is DECISION_CONFIDENCE_SERIES

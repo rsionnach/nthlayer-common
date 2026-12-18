@@ -196,17 +196,18 @@ def test_exported_from_the_manifest_package():
 # A1 §4.5: the outcomes judgment SLO counts decisions whose outcome is correct
 # or incorrect; one awaiting its outcome, or resolved indeterminate, is in
 # neither count. Read from the collector's counter of nthlayer.outcome events
-# (N5). Fixtures: spec/v2/examples/judgment-slos/04-outcomes.yaml's service.
+# (N5). Fixtures: spec/v2/examples/judgment-slos/04-outcomes.yaml, whose
+# metadata.name is the series' service label (N3).
 
-OUTCOMES_SERVICE = "remediation-agent"
+OUTCOMES_SERVICE = "remediation-agent-outcomes"
 OUTCOMES_WINDOW = "30d"
 INCORRECT = (
     'sum(increase(nthlayer_outcomes_total'
-    '{service="remediation-agent",outcome_value="incorrect"}[30d]))'
+    '{service="remediation-agent-outcomes",outcome_value="incorrect"}[30d]))'
 )
 RESOLVED = (
     'sum(increase(nthlayer_outcomes_total'
-    '{service="remediation-agent",outcome_value=~"correct|incorrect"}[30d]))'
+    '{service="remediation-agent-outcomes",outcome_value=~"correct|incorrect"}[30d]))'
 )
 
 
