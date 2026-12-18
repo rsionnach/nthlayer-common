@@ -55,7 +55,7 @@ def test_a_bare_ref_item_loads(tmp_path: Path):
     # spec n105: a sibling annotation block, with a valid bound.
     ({"metadata": {"annotations": {LATENCY_THRESHOLD_ANNOTATION: "500ms"}}}, "metadata"),
     # spec n106: a $ref beside a whole inline document.
-    ({k: v for k, v in _SLO.items()}, "apiVersion, kind, metadata, spec"),
+    (dict(_SLO), "apiVersion, kind, metadata, spec"),
     # A null sibling is still a key.
     ({"metadata": None}, "metadata"),
 ])

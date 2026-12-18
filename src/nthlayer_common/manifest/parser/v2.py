@@ -59,7 +59,7 @@ from nthlayer_common.manifest.openslo.parser import (
     OpenSLOParseError,
     parse_openslo_slos,
 )
-from nthlayer_common.manifest.parser._refs import load_ref
+from nthlayer_common.manifest.parser._refs import load_ref, refuse_ref_siblings
 from nthlayer_common.manifest.parser._shapes import (
     require_entries,
     require_float,
@@ -724,11 +724,7 @@ def _parse_judgment_ref(
     ref_root: Path | None,
 ) -> SLODefinition:
     """A ``{$ref: path}`` item: load the standalone JudgmentSLO document."""
-    others = sorted(str(k) for k in item if k != "$ref")
-    if others:
-        raise OpenSRMV2ParseError(
-            f"{where}: a $ref item has no other keys, found {', '.join(others)}"
-        )
+    refuse_ref_siblings(item, where, OpenSRMV2ParseError)
     ref = item["$ref"]
     document = load_ref(ref, base_dir, ref_root, OpenSRMV2ParseError)
     ref_where = f"{where} ($ref '{ref}')"
