@@ -49,7 +49,9 @@ def to_dict(verdict: Verdict) -> dict:
 
     Raises ValueError when ``decision_id`` or ``relations`` was set, after
     construction, to a value construction refuses: the verdict is refused
-    here rather than stored where ``from_dict`` may refuse it.
+    here rather than stored where ``from_dict`` may refuse it. Also raises
+    ValueError for a timestamp that is naive or has no UTC equivalent
+    (opensrm-z3uh).
     """
     try:
         verdict._check_timestamp()

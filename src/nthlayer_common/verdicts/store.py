@@ -151,7 +151,10 @@ class MemoryStore(VerdictStore):
         # The write-time timestamp check to_dict runs for the SQLite store: a
         # verdict made naive after construction would raise in expire()
         # (opensrm-z3uh).
-        verdict._check_timestamp()
+        try:
+            verdict._check_timestamp()
+        except ValueError as refusal:
+            raise ValueError(f"verdict {verdict.id!r}: {refusal}") from refusal
         with self._lock:
             self._verdicts[verdict.id] = verdict
 

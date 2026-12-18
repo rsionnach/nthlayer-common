@@ -274,7 +274,11 @@ class Verdict:
         self._check_decision_fields()
 
     def _check_timestamp(self) -> None:
-        """Refuse a naive timestamp, at construction and again by ``to_dict``.
+        """Refuse a naive timestamp: at construction, and again by ``to_dict``
+        and ``MemoryStore.put``.
+
+        Private to the verdicts package, not to this class: ``serialise.to_dict``
+        and ``store.MemoryStore.put`` call it, so renaming it breaks both checks.
 
         Stores compare it with an aware ``datetime.now(UTC)`` in ``expire()``,
         and a naive value raises TypeError there (opensrm-z3uh). Refused at
@@ -289,7 +293,8 @@ class Verdict:
             return
         if self.timestamp.utcoffset() is None:
             raise ValueError(
-                f"timestamp must be timezone-aware (got naive {self.timestamp.isoformat()})"
+                f"timestamp must be timezone-aware (got naive {self.timestamp.isoformat()}; "
+                "use datetime.now(UTC) or set tzinfo)"
             )
         try:
             self.timestamp.astimezone(UTC)

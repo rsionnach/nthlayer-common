@@ -98,7 +98,7 @@ def test_memory_store_put_refuses_a_timestamp_made_naive_after_construction():
     verdict = _verdict(datetime(2026, 12, 18, 9, 0, tzinfo=UTC))
     verdict.timestamp = datetime(2026, 12, 18, 9, 0)
     store = MemoryStore()
-    with pytest.raises(ValueError, match="timezone-aware"):
+    with pytest.raises(ValueError, match=f"verdict '{VERDICT_ID}'.*timezone-aware"):
         store.put(verdict)
     assert store.get(VERDICT_ID) is None
 
