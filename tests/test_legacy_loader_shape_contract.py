@@ -43,6 +43,7 @@ import pytest
 import yaml
 
 from nthlayer_common.manifest import ManifestLoadError, load_manifest
+from nthlayer_common.manifest.models import DependencyCriticality
 from nthlayer_common.manifest.parser import loader
 
 LOADED_BEFORE = Path(__file__).parent / "fixtures" / "legacy_shape_matrix" / "loaded_before.json"
@@ -591,6 +592,13 @@ def test_the_full_document_exercises_every_resource_kind(tmp_path):
     assert [t.type for t in manifest.judgment_thresholds] == ["calibration", "feedback_latency"]
     assert [d.type for d in manifest.dependencies] == [
         "database", "api", "api", "cache", "queue", "api",
+    ]
+    # criticality, in the same order: critical, high, none (downstream
+    # declares none), medium, high, low. critical and high make a dependency
+    # critical; only databases and upstream keep the level (opensrm-pkre).
+    assert [d.critical for d in manifest.dependencies] == [True, True, False, False, True, False]
+    assert [d.criticality for d in manifest.dependencies] == [
+        DependencyCriticality.CRITICAL, DependencyCriticality.HIGH, None, None, None, None,
     ]
     assert manifest.dependencies[0].slo.availability == 99.95
     assert manifest.alerting == {"for": "5m", "channels": ["#payments-alerts"]}
