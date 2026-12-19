@@ -116,6 +116,10 @@ SLO_TYPE_READERS = {
 }
 
 
+def _is_slo_type_name(node: ast.AST) -> bool:
+    return isinstance(node, ast.Constant) and node.value == "slo_type"
+
+
 def _slo_type_reads(source: str) -> list[tuple[int, str]]:
     """Every read of an ``.slo_type`` attribute in *source*, with the
     qualified name of the function it is in ("" at module level).
@@ -123,7 +127,8 @@ def _slo_type_reads(source: str) -> list[tuple[int, str]]:
     Any read counts, not only a comparison: a comparison is easy to hide
     (``s.slo_type.strip().lower() == ...``, ``match s.slo_type``, a variable
     bound from it, a dict keyed by it, ``getattr(s, "slo_type")``), and each
-    of those starts with a read this finds. Writes (``s.slo_type = ...``) and
+    of those starts with a read this finds; so does naming it as a string
+    (``getattr``, ``attrgetter``, ``vars(s)[...]``). Writes (``s.slo_type = ...``) and
     the ``slo_type=`` keyword that builds an SLODefinition are not reads.
     """
     tree = ast.parse(source)
@@ -137,12 +142,12 @@ def _slo_type_reads(source: str) -> list[tuple[int, str]]:
             and node.attr == "slo_type"
             and isinstance(node.ctx, ast.Load)
         ) or (
+            # getattr(s, "slo_type"), attrgetter("slo_type"), vars(s)["slo_type"],
+            # s.__dict__["slo_type"]: the name as a string, passed or subscripted.
             isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id in ("getattr", "hasattr")
-            and len(node.args) >= 2
-            and isinstance(node.args[1], ast.Constant)
-            and node.args[1].value == "slo_type"
+            and any(_is_slo_type_name(a) for a in node.args)
+        ) or (
+            isinstance(node, ast.Subscript) and _is_slo_type_name(node.slice)
         ):
             reads.append((node.lineno, ".".join(scope)))
         for child in ast.iter_child_nodes(node):
@@ -162,6 +167,9 @@ EVASIONS = {
     "bound": 't = s.slo_type\nt == "availability"',
     "match": 'match s.slo_type:\n    case "availability":\n        pass',
     "dict_key": "FAMILIES.get(s.slo_type)",
+    "attrgetter": 'attrgetter("slo_type")(s) == "availability"',
+    "vars": 'vars(s)["slo_type"] == "availability"',
+    "dunder_dict": 's.__dict__["slo_type"] == "availability"',
 }
 
 assert sorted(EVASIONS), "empty parametrize source: sorted(EVASIONS)"
