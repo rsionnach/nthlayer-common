@@ -420,3 +420,29 @@ class TestConcurrency:
         from nthlayer_common.records.errors import ChainForkError
         with pytest.raises(ChainForkError, match="Chain fork"):
             store.put_assessment(a2)
+
+
+class TestRaiseSitesKeepTheirCause:
+    """A refusal keeps the database error it was raised from as __cause__
+    (opensrm-e46e). The chain is what B904 buys: dropping a ``from exc``
+    would pass every other test and lose the IntegrityError behind it."""
+
+    @pytest.mark.parametrize(
+        ("build", "put", "fork"),
+        [
+            (_build_assessment, "put_assessment", {"payload": {"different": True}}),
+            (_build_verdict, "put_verdict", {"reasoning": "a different verdict"}),
+            (_build_evaluation, "put_evaluation", {"payload": {"recovery_time_seconds": 999}}),
+        ],
+        ids=["assessments", "verdicts", "evaluations"],
+    )
+    def test_a_chain_fork_keeps_the_integrity_error(self, store, build, put, fork):
+        import sqlite3
+
+        from nthlayer_common.records.errors import ChainForkError
+
+        getattr(store, put)(build())
+        # Same previous_hash, different content: a fork, not a replay.
+        with pytest.raises(ChainForkError, match="Chain fork") as raised:
+            getattr(store, put)(build(**fork))
+        assert isinstance(raised.value.__cause__, sqlite3.IntegrityError)

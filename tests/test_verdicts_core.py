@@ -160,3 +160,21 @@ class TestSupersede:
         new = _make_verdict()
         with pytest.raises(ValueError, match="expected 'pending'"):
             supersede(old, new)
+
+
+def test_a_duplicate_verdict_keeps_the_integrity_error(tmp_path):
+    """put() refuses a verdict id already stored, raised from the
+    IntegrityError, which stays on as __cause__ (opensrm-e46e)."""
+    import sqlite3
+
+    from nthlayer_common.verdicts import SQLiteVerdictStore
+
+    verdict = _make_verdict()
+    store = SQLiteVerdictStore(tmp_path / "verdicts.db")
+    try:
+        store.put(verdict)
+        with pytest.raises(ValueError, match="already exists") as raised:
+            store.put(verdict)
+    finally:
+        store.close()
+    assert isinstance(raised.value.__cause__, sqlite3.IntegrityError)

@@ -63,6 +63,14 @@ class TestTimeWindow:
         with pytest.raises(ValueError, match="Invalid duration"):
             TimeWindow(duration="30days").to_timedelta()
 
+    def test_a_non_numeric_count_keeps_the_int_error(self):
+        """"xd" passes the unit check and fails int(), whose ValueError stays
+        on as __cause__ (opensrm-e46e)."""
+        with pytest.raises(ValueError, match="Invalid duration") as raised:
+            TimeWindow(duration="xd").to_timedelta()
+        assert isinstance(raised.value.__cause__, ValueError)
+        assert "invalid literal for int()" in str(raised.value.__cause__)
+
 
 class TestErrorBudget:
     def test_percent_consumed(self):
