@@ -11,7 +11,6 @@ Usage:
 
 from __future__ import annotations
 
-import contextlib
 import shlex
 import warnings
 from enum import StrEnum
@@ -862,6 +861,31 @@ def _legacy_dependency_slo(entry: dict[str, Any], what: str) -> DependencySLO | 
     )
 
 
+def _legacy_criticality(entry: dict[str, Any], what: str) -> DependencyCriticality | None:
+    """The ``criticality`` a dependency entry declares, None when it declares
+    none (absent or null), else ManifestLoadError naming *what* and the value.
+
+    An unknown value used to load as no criticality, silently: a typo such as
+    ``crtical`` turned off whatever read the dependency's criticality, with
+    nothing said (opensrm-pkre). Only the four levels are accepted.
+    """
+    value = entry.get("criticality")
+    if value is None:
+        return None
+    if isinstance(value, str):
+        try:
+            return DependencyCriticality(value)
+        except ValueError:
+            pass
+    levels = ", ".join(level.value for level in DependencyCriticality)
+    found = repr(value) if isinstance(value, str) else _shape(value)
+    raise ManifestLoadError(f"{what}.criticality must be one of {levels}, not {found}")
+
+
+# The levels that make a dependency critical (its ``critical`` flag).
+_CRITICAL_LEVELS = (DependencyCriticality.CRITICAL, DependencyCriticality.HIGH)
+
+
 def _extract_dependencies_from_resources(
     resources: list[dict[str, Any]],
 ) -> list[Dependency]:
@@ -882,15 +906,12 @@ def _extract_dependencies_from_resources(
         for i, db in enumerate(listed["databases"]):
             dep_slo = _legacy_dependency_slo(db, f"{where}.databases[{i}]")
 
-            criticality = None
-            if "criticality" in db:
-                with contextlib.suppress(ValueError):
-                    criticality = DependencyCriticality(db["criticality"])
+            criticality = _legacy_criticality(db, f"{where}.databases[{i}]")
 
             dependencies.append(Dependency(
                 name=db.get("name", ""),
                 type="database",
-                critical=db.get("criticality") in ("critical", "high"),
+                critical=criticality in _CRITICAL_LEVELS,
                 criticality=criticality,
                 database_type=db.get("type"),
                 slo=dep_slo,
@@ -899,15 +920,12 @@ def _extract_dependencies_from_resources(
         for i, upstream in enumerate(listed["upstream"]):
             dep_slo = _legacy_dependency_slo(upstream, f"{where}.upstream[{i}]")
 
-            criticality = None
-            if "criticality" in upstream:
-                with contextlib.suppress(ValueError):
-                    criticality = DependencyCriticality(upstream["criticality"])
+            criticality = _legacy_criticality(upstream, f"{where}.upstream[{i}]")
 
             dependencies.append(Dependency(
                 name=upstream.get("name", ""),
                 type="api",
-                critical=upstream.get("criticality") in ("critical", "high"),
+                critical=criticality in _CRITICAL_LEVELS,
                 criticality=criticality,
                 slo=dep_slo,
             ))
@@ -921,28 +939,33 @@ def _extract_dependencies_from_resources(
 
         # The declared technology rides in database_type, as for databases
         # [opensrm-wo62.4.7, R2]; generate's legacy dashboard read it from here.
-        for cache in listed["caches"]:
+        # Caches, queues and services: the level is validated, so a typo is
+        # refused, but only the critical flag is kept, as before.
+        for i, cache in enumerate(listed["caches"]):
+            criticality = _legacy_criticality(cache, f"{where}.caches[{i}]")
             dependencies.append(Dependency(
                 name=cache.get("name", ""),
                 type="cache",
-                critical=cache.get("criticality") in ("critical", "high"),
+                critical=criticality in _CRITICAL_LEVELS,
                 database_type=cache.get("type"),
             ))
 
-        for queue in listed["queues"]:
+        for i, queue in enumerate(listed["queues"]):
+            criticality = _legacy_criticality(queue, f"{where}.queues[{i}]")
             dependencies.append(Dependency(
                 name=queue.get("name", ""),
                 type="queue",
-                critical=queue.get("criticality") in ("critical", "high"),
+                critical=criticality in _CRITICAL_LEVELS,
                 database_type=queue.get("type"),
             ))
 
         # Also handle flat services list (newer legacy format)
-        for svc in listed["services"]:
+        for i, svc in enumerate(listed["services"]):
+            criticality = _legacy_criticality(svc, f"{where}.services[{i}]")
             dependencies.append(Dependency(
                 name=svc.get("name", ""),
                 type=svc.get("type", "api"),
-                critical=svc.get("criticality") in ("critical", "high"),
+                critical=criticality in _CRITICAL_LEVELS,
             ))
 
     return dependencies

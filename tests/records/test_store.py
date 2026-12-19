@@ -1,6 +1,6 @@
 """Tests for the DecisionRecordStore protocol and SQLite implementation."""
 
-import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 
 import pytest
@@ -386,30 +386,23 @@ class TestPromptResponseStore:
 class TestConcurrency:
     def test_concurrent_writes_to_different_streams(self, store):
         """Concurrent writes to separate streams should not interfere."""
-        errors = []
 
         def write_assessments(stream_idx: int):
-            try:
-                prev = ZERO_HASH
-                for i in range(5):
-                    a = _build_assessment(
-                        stream=f"sli:stream-{stream_idx}:metric",
-                        previous_hash=prev,
-                        payload={"idx": stream_idx * 100 + i},
-                        timestamp=datetime(2026, 4, 11, 12, i, 0, tzinfo=UTC),
-                    )
-                    store.put_assessment(a)
-                    prev = a.hash
-            except Exception as exc:
-                errors.append(exc)
+            prev = ZERO_HASH
+            for i in range(5):
+                a = _build_assessment(
+                    stream=f"sli:stream-{stream_idx}:metric",
+                    previous_hash=prev,
+                    payload={"idx": stream_idx * 100 + i},
+                    timestamp=datetime(2026, 4, 11, 12, i, 0, tzinfo=UTC),
+                )
+                store.put_assessment(a)
+                prev = a.hash
 
-        threads = [threading.Thread(target=write_assessments, args=(i,)) for i in range(4)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
-
-        assert not errors, f"Concurrent write errors: {errors}"
+        # result() re-raises a writer's exception here, in the test's thread.
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for future in [pool.submit(write_assessments, i) for i in range(4)]:
+                future.result()
 
     def test_chain_fork_rejected(self, store):
         """Two different records claiming the same previous_hash in the same stream are rejected."""
@@ -420,3 +413,29 @@ class TestConcurrency:
         from nthlayer_common.records.errors import ChainForkError
         with pytest.raises(ChainForkError, match="Chain fork"):
             store.put_assessment(a2)
+
+
+class TestRaiseSitesKeepTheirCause:
+    """A refusal keeps the database error it was raised from as __cause__
+    (opensrm-e46e). The chain is what B904 buys: dropping a ``from exc``
+    would pass every other test and lose the IntegrityError behind it."""
+
+    @pytest.mark.parametrize(
+        ("build", "put", "fork"),
+        [
+            (_build_assessment, "put_assessment", {"payload": {"different": True}}),
+            (_build_verdict, "put_verdict", {"reasoning": "a different verdict"}),
+            (_build_evaluation, "put_evaluation", {"payload": {"recovery_time_seconds": 999}}),
+        ],
+        ids=["assessments", "verdicts", "evaluations"],
+    )
+    def test_a_chain_fork_keeps_the_integrity_error(self, store, build, put, fork):
+        import sqlite3
+
+        from nthlayer_common.records.errors import ChainForkError
+
+        getattr(store, put)(build())
+        # Same previous_hash, different content: a fork, not a replay.
+        with pytest.raises(ChainForkError, match="Chain fork") as raised:
+            getattr(store, put)(build(**fork))
+        assert isinstance(raised.value.__cause__, sqlite3.IntegrityError)
