@@ -468,6 +468,28 @@ REFUSED_SINCE_1LHL = {
 }
 assert set(CELL_IDS) >= REFUSED_SINCE_1LHL
 
+# A third (opensrm-pkre): a dependency's ``criticality`` is one of the four
+# levels, or null. An unknown value used to load as no criticality (the
+# databases and upstream entries swallowed the ValueError) or as not
+# critical (caches, queues and services compared it to two strings), so a
+# typo silently turned criticality off. Every non-null wrong value is
+# refused now. The positions are each dependency list's one entry in FULL,
+# with and without the overlay, but for the overlay's databases: it replaces
+# that list (``replica``), so the mutated entry never reaches the loader.
+CRITICALITY_POSITIONS = tuple(
+    f"{document}:resources.4.spec.{kind}.0.criticality"
+    for document in ("full", "full+overlay")
+    for kind in ("databases", "upstream", "caches", "queues", "services")
+    if (document, kind) != ("full+overlay", "databases")
+)
+REFUSED_SINCE_PKRE = {
+    f"{position}={kind}"
+    for position in CRITICALITY_POSITIONS
+    for kind, value in WRONG_VALUES.items()
+    if value is not None
+}
+assert set(CELL_IDS) >= REFUSED_SINCE_PKRE
+
 
 def _write(tmp_path: Path, document: dict[str, Any], overlay: dict[str, Any] | None) -> Path:
     path = tmp_path / "service.yaml"
@@ -614,6 +636,22 @@ def test_the_target_departure_is_the_non_numbers_that_used_to_load():
     assert still <= loaded_before - REFUSED_SINCE_1LHL
 
 
+def test_the_criticality_departure_is_every_non_null_value_that_used_to_load():
+    """Not vacuous, and no wider than its rule: at each of the nine positions
+    every wrong value that loaded before is refused, but null, which still
+    loads as no criticality."""
+    loaded_before = set(json.loads(LOADED_BEFORE.read_text())["loaded"])
+    departed = collections.Counter(
+        cell_id.rsplit("=", 1)[0] for cell_id in REFUSED_SINCE_PKRE & loaded_before
+    )
+    still = {f"{position}=none" for position in CRITICALITY_POSITIONS}
+
+    assert len(CRITICALITY_POSITIONS) == 9
+    assert set(departed) == set(CRITICALITY_POSITIONS)
+    assert min(departed.values()) >= 15
+    assert still <= loaded_before - REFUSED_SINCE_PKRE
+
+
 def test_the_baseline_names_only_cells_of_this_matrix():
     loaded_before = set(json.loads(LOADED_BEFORE.read_text())["loaded"])
 
@@ -627,9 +665,10 @@ def test_every_wrong_value_is_refused_or_loads_as_it_did_before(position, tmp_pa
     # loads or is refused with OSError, ManifestLoadError or ValueError
     # (never anything else), and it loads exactly when it loaded before
     # (nothing that loaded stops loading, nothing that failed starts to),
-    # but for the cells of REFUSED_SINCE_WO62_4_24 and REFUSED_SINCE_1LHL.
+    # but for the cells of REFUSED_SINCE_WO62_4_24, REFUSED_SINCE_1LHL and
+    # REFUSED_SINCE_PKRE.
     loaded_before = set(json.loads(LOADED_BEFORE.read_text())["loaded"])
-    loads = loaded_before - REFUSED_SINCE_WO62_4_24 - REFUSED_SINCE_1LHL
+    loads = loaded_before - REFUSED_SINCE_WO62_4_24 - REFUSED_SINCE_1LHL - REFUSED_SINCE_PKRE
     expected = {
         cell_id: "loads" if cell_id in loads else "refused" for cell_id in CELLS_AT[position]
     }
@@ -646,6 +685,8 @@ NAMED = [
     ("full:resources.4.spec=none", "deps"),
     ("full:resources.4.spec.databases.0.slo=string", "deps"),
     ("full:resources.4.spec.queues=number", "deps"),
+    ("full:resources.4.spec.databases.0.criticality=string", "databases[0].criticality"),
+    ("full:resources.4.spec.services.0.criticality=number", "services[0].criticality"),
     ("full:resources.7.spec=list", "pagerduty"),
     ("full:resources=number", "resources"),
     ("full:resources.5=string", "resources[5]"),
