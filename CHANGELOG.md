@@ -4,6 +4,14 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [5.24.1](https://github.com/rsionnach/nthlayer-common/compare/v5.24.0...v5.24.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* fold in advisory clarity/excellence notes (opensrm-z3uh) ([1b73fd2](https://github.com/rsionnach/nthlayer-common/commit/1b73fd2ca4809b7326cb84a01ab8845a14fa2975))
+* refuse naive verdict timestamps at write (opensrm-z3uh) ([4bdec29](https://github.com/rsionnach/nthlayer-common/commit/4bdec291c6291205b632c0b6b07b1188a8cbc5ba))
+
 ## [5.24.0](https://github.com/rsionnach/nthlayer-common/compare/v5.23.0...v5.24.0) (2026-12-18)
 
 
