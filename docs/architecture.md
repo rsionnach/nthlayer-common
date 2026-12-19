@@ -357,7 +357,8 @@ a fourth directory walk** — three existed before this was shared
   picks it up as an availability SLO. The helper leaves judgment SLOs out
   (`get_judgment_slos()` selects those) and matches `kind` without regard to
   case or whitespace. `tests/test_classical_slos_by_kind.py` also refuses any
-  direct `.slo_type` comparison in this package's source.
+  read of `.slo_type` in this package's source outside the helper and the
+  target-convention warning's label.
 - SLO target convention: **0-100 percentage canonical** across all
   NthLayer-internal consumers, for classical *and* judgment SLOs. The
   OpenSLO surface (`slo_models.SLO`) uses 0.0-1.0 ratio; conversion
