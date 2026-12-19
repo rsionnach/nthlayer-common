@@ -939,6 +939,8 @@ def _extract_dependencies_from_resources(
 
         # The declared technology rides in database_type, as for databases
         # [opensrm-wo62.4.7, R2]; generate's legacy dashboard read it from here.
+        # Caches, queues and services: the level is validated, so a typo is
+        # refused, but only the critical flag is kept, as before.
         for i, cache in enumerate(listed["caches"]):
             criticality = _legacy_criticality(cache, f"{where}.caches[{i}]")
             dependencies.append(Dependency(

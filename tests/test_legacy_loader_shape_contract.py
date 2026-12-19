@@ -654,9 +654,10 @@ def test_the_criticality_departure_is_every_non_null_value_that_used_to_load():
     )
     still = {f"{position}=none" for position in CRITICALITY_POSITIONS}
 
+    # 20 a position: the 22 non-null wrong values, less the two recursive
+    # ones, which never loaded anywhere.
     assert len(CRITICALITY_POSITIONS) == 9
-    assert set(departed) == set(CRITICALITY_POSITIONS)
-    assert min(departed.values()) >= 15
+    assert departed == {position: 20 for position in CRITICALITY_POSITIONS}
     assert still <= loaded_before - REFUSED_SINCE_PKRE
 
 

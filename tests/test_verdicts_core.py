@@ -1,7 +1,10 @@
 """Tests for core verdict operations."""
 
+import sqlite3
+
 import pytest
 
+from nthlayer_common.verdicts import SQLiteVerdictStore
 from nthlayer_common.verdicts.core import create, link, resolve, supersede
 
 
@@ -165,10 +168,6 @@ class TestSupersede:
 def test_a_duplicate_verdict_keeps_the_integrity_error(tmp_path):
     """put() refuses a verdict id already stored, raised from the
     IntegrityError, which stays on as __cause__ (opensrm-e46e)."""
-    import sqlite3
-
-    from nthlayer_common.verdicts import SQLiteVerdictStore
-
     verdict = _make_verdict()
     store = SQLiteVerdictStore(tmp_path / "verdicts.db")
     try:
