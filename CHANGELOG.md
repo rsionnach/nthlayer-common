@@ -4,6 +4,18 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [5.25.0](https://github.com/rsionnach/nthlayer-common/compare/v5.24.1...v5.25.0) (2026-12-19)
+
+
+### Features
+
+* get_classical_slos selects SLOs by kind (opensrm-5r2q) ([9fbce92](https://github.com/rsionnach/nthlayer-common/commit/9fbce92595ac08ee706a925f4af473a685da358e))
+
+
+### Documentation
+
+* fold advisory notes into docstrings (opensrm-5r2q) ([171b735](https://github.com/rsionnach/nthlayer-common/commit/171b735a65dce6ef2a13045452d637891d36f864))
+
 ## [5.24.1](https://github.com/rsionnach/nthlayer-common/compare/v5.24.0...v5.24.1) (2026-12-18)
 
 
