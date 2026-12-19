@@ -477,7 +477,9 @@ class SLODefinition:
     Judgment SLOs use slo_type="availability" because their indicator
     is a rate metric (reversal rate, failure rate, etc.). The slo_type
     describes the indicator shape, not the SLO category. judgment_type
-    is what discriminates them from classical SLOs.
+    is what discriminates them from classical SLOs. Select SLOs by kind
+    with ReliabilityManifest.get_classical_slos(), which leaves them out
+    (opensrm-5r2q).
 
     ``target`` convention: 0-100 percentage canonical (opensrm-5fff).
 
@@ -921,15 +923,15 @@ def _is_below_beyond_rounding(target: float, promised: float) -> bool:
         return True
 
 
-def _is_availability_type(slo_type: Any) -> bool:
-    """True when *slo_type* says availability, however it is cased.
+def _slo_type_is(slo_type: Any, kind: str) -> bool:
+    """True when *slo_type*, stripped and lowercased, equals *kind*.
 
-    Compared without regard to case or surrounding whitespace: srm/v1
-    stores an explicit ``type`` as written, so ``Availability`` and
-    `` availability`` occur, and each is an availability SLO
-    (opensrm-kgec).
+    *kind* must already be stripped and lowercased by the caller.
+    *slo_type* is normalised here because srm/v1 stores an explicit
+    ``type`` as written, so ``Availability`` and `` latency`` occur, and
+    each is that kind (opensrm-kgec). A non-string *slo_type* never matches.
     """
-    return isinstance(slo_type, str) and slo_type.strip().lower() == "availability"
+    return isinstance(slo_type, str) and slo_type.strip().lower() == kind
 
 
 def _require_real(value: Any, what: str) -> None:
@@ -1197,8 +1199,37 @@ class ReliabilityManifest:
         return [s for s in self.slos if s.is_judgment_slo()]
 
     def get_standard_slos(self) -> list[SLODefinition]:
-        """Get all standard (non-judgment) SLOs."""
+        """Get all standard (non-judgment) SLOs, of every kind.
+
+        For the standard SLOs of one kind, use get_classical_slos(kind).
+        """
         return [s for s in self.slos if not s.is_judgment_slo()]
+
+    def get_classical_slos(self, kind: str) -> list[SLODefinition]:
+        """The classical (non-judgment) SLOs whose slo_type is *kind*.
+
+        "Classical" is the set get_standard_slos() returns, narrowed to one
+        kind; *kind* is required.
+
+        Select SLOs by kind through this, never by comparing ``slo_type``
+        directly (opensrm-5r2q). A judgment SLO also carries slo_type
+        ``"availability"``, because its indicator is a rate (see
+        SLODefinition), so a bare ``slo_type == "availability"`` picks up a
+        5% reversal limit as if it were 95% uptime (found in opensrm-wdhy).
+        This leaves judgment SLOs out; get_judgment_slos() selects those.
+
+        *kind* is matched without regard to case or surrounding whitespace,
+        as the parsers store an srm/v1 ``type`` as written. An empty or
+        non-string *kind* raises ValueError, as it could only ever select
+        nothing.
+        """
+        if not isinstance(kind, str) or not kind.strip():
+            raise ValueError(f"kind must be a non-empty slo_type, got {kind!r}")
+        wanted = kind.strip().lower()
+        return [
+            s for s in self.slos
+            if not s.is_judgment_slo() and _slo_type_is(s.slo_type, wanted)
+        ]
 
     def get_judgment_thresholds(self) -> list[JudgmentThreshold]:
         """Get all judgment thresholds (bounds on error magnitudes)."""
@@ -1218,10 +1249,7 @@ class ReliabilityManifest:
                 # judgment SLO also carries slo_type "availability" (it
                 # tracks a rate); it is checked against the contract's
                 # judgment promise below, not against this one.
-                avail_slos = [
-                    s for s in self.slos
-                    if _is_availability_type(s.slo_type) and not s.is_judgment_slo()
-                ]
+                avail_slos = self.get_classical_slos("availability")
                 if avail_slos and not _is_real_number(promise.availability):
                     # The parsers store a promise as written, so a quoted
                     # "0.9995" gets this far. Comparing it has always been
