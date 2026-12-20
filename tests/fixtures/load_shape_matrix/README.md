@@ -63,3 +63,14 @@ the ai-gate document's service (the snapshots predate the rule and name
 others). A wrong value at one of those five positions, or a truthy one at
 the ai-gate's `spec.service.name`, loaded on `adaa35b` and is now refused:
 130 cells.
+
+A third (opensrm-wb6v): nthlayer-common 6.0.0 refuses a `spec.judgment_slo`
+item that is an embedded `kind: JudgmentSLO` document. The test's ai-gate
+(`v2-ai-gate`) lists its judgment SLOs that way, so its 1,410 cells that
+loaded on `adaa35b`, all but the one that empties the list, are refused.
+The same ai-gate with inline items (`v2-ai-gate-inline`) was added then, to
+keep a loading path through the judgment SLO, contract-promise and
+threshold blocks. Its cells were answered from `adaa35b` as above: only
+`spec.judgment_slo=empty-list` loaded, because `adaa35b` did not read an
+inline item (opensrm-a742). The 839 of its cells that load now are listed
+in the test as that departure.

@@ -95,17 +95,26 @@ def test_non_default_probe_frequency_and_calibration_window_are_carried():
     assert by_type["calibration"].measurement.window == "7d"
 
 
-def test_scalar_judgment_slo_metadata_is_a_parse_error_not_an_attribute_error():
-    item = {
+def test_scalar_judgment_slo_metadata_is_a_parse_error_not_an_attribute_error(tmp_path):
+    # A $ref'd document: since 6.0.0 the only place a JudgmentSLO document's
+    # metadata is read (an embedded one is refused first, opensrm-wb6v).
+    from nthlayer_common.manifest import ManifestLoadError, load_manifest
+
+    (tmp_path / "judgment.yaml").write_text(yaml.safe_dump({
+        "apiVersion": "opensrm.nthlayer.io/v2",
+        "kind": "JudgmentSLO",
         "metadata": "x",
         "spec": {
+            "service": "svc",
             "judgment_type": "reversal_rate",
             "measurement": {"window": "7d"},
             "target": {"maximum_reversal_rate": 0.05},
         },
-    }
-    with pytest.raises(OpenSRMV2ParseError, match="metadata must be a mapping"):
-        parse_opensrm_v2(_manifest(judgment_slo=[item]))
+    }))
+    manifest = tmp_path / "service.yaml"
+    manifest.write_text(yaml.safe_dump(_manifest(judgment_slo=[{"$ref": "judgment.yaml"}])))
+    with pytest.raises(ManifestLoadError, match="metadata must be a mapping"):
+        load_manifest(manifest)
 
 
 def test_segment_fields_are_carried():

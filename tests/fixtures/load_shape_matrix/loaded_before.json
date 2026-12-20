@@ -504,6 +504,7 @@
 "v1-templated:spec.slos": "binary date empty-binary empty-list empty-mapping empty-set empty-string false float huge-int list list-of-none nan none number recursive-list set string true zero",
 "v1-templated:spec.slos.availability": "float number zero",
 "v1-templated:spec.slos.availability.target": "float number zero",
+"v2-ai-gate-inline:spec.judgment_slo": "empty-list",
 "v2-ai-gate:metadata.name": "binary date float huge-int int-keyed-mapping list list-of-none mapping nan number recursive-list recursive-mapping set string true",
 "v2-ai-gate:spec.contracts": "binary empty-binary empty-list empty-mapping empty-set empty-string int-keyed-mapping list list-of-none mapping recursive-list recursive-mapping set string",
 "v2-ai-gate:spec.contracts.0": "binary date empty-binary empty-list empty-set empty-string false float huge-int list list-of-none nan none number recursive-list set string true zero",

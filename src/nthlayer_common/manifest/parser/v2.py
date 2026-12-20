@@ -8,8 +8,6 @@ Template inheritance resolved at parse time.
 
 from __future__ import annotations
 
-import sys
-import warnings
 from pathlib import Path
 from typing import Any, cast
 
@@ -512,7 +510,7 @@ def _reject_pre_3c_placement(index: int, js_data: dict[str, Any]) -> None:
     """Fail a judgment_slo item that uses a placement decision 3c removed.
 
     Reads both item shapes - the schema's inline item, and a JudgmentSLO
-    document ($ref'd, or the deprecated embedded form; opensrm-a742) - so a manifest
+    document ($ref'd or embedded; opensrm-a742, opensrm-wb6v) - so a manifest
     written for nthlayer-common 3.x gets the fix-it error whichever shape it
     used, instead of a KeyError or an unrelated 'missing metadata.name'.
 
@@ -588,35 +586,6 @@ def _reject_pre_3c_placement(index: int, js_data: dict[str, Any]) -> None:
         )
 
 
-class EmbeddedJudgmentSLOWarning(FutureWarning):
-    """A spec.judgment_slo item is an embedded ``kind: JudgmentSLO`` document.
-
-    The form loads until a later major refuses it (opensrm-wb6v). A
-    FutureWarning, not a DeprecationWarning: Python's default filters hide a
-    DeprecationWarning that is not attributed to ``__main__``, so the CLIs
-    and workers that load manifests would never show it, and the warning
-    exists to move their authors to the inline or $ref form before then.
-    """
-
-
-_PACKAGE_DIR = Path(__file__).resolve().parents[2]  # nthlayer_common/
-
-
-def _caller_outside_package() -> int:
-    """The ``warnings.warn`` stacklevel of the nearest frame outside
-    nthlayer_common, counted from the caller of this function, so the
-    warning names the code that loaded the manifest (a CLI, a worker, a
-    test) whichever entry point it used."""
-    frame = sys._getframe(1)
-    level = 1
-    while frame.f_back is not None and Path(frame.f_code.co_filename).resolve().is_relative_to(
-        _PACKAGE_DIR
-    ):
-        frame = frame.f_back
-        level += 1
-    return level
-
-
 _JUDGMENT_DOCUMENT_KEYS = frozenset({"apiVersion", "kind", "metadata", "spec"})
 _JUDGMENT_API_VERSION = "opensrm.nthlayer.io/v2"
 
@@ -635,13 +604,14 @@ def _parse_judgment_items(
     - an inline JudgmentSLOSpec (the schema's form): named
       ``{service}-{judgment_type}``, its ``service`` optional;
     - ``{$ref: path}`` to a standalone ``kind: JudgmentSLO`` document, which
-      must declare ``spec.service`` and keeps its ``metadata.name``;
-    - an embedded ``kind: JudgmentSLO`` document, the only form this parser
-      read before a742. The schema refuses it; it still loads, with an
-      EmbeddedJudgmentSLOWarning, until a later major (Rob, 2026-12-15;
-      opensrm-wb6v).
+      must declare ``spec.service`` and keeps its ``metadata.name``.
 
-    Every form belongs to the manifest's service: a ``service`` that is set
+    An embedded ``kind: JudgmentSLO`` document (an item with apiVersion,
+    kind, metadata or spec), the only form this parser read before a742, is
+    refused with the fix: the schema refuses it (CORE §5.1), and
+    nthlayer-common 5.22 to 5.25 loaded it with a warning first (opensrm-wb6v).
+
+    Every accepted form belongs to the manifest's service: a ``service`` that is set
     must equal *service_name* exactly. The schema cannot compare the two, so
     this is the check §5.1 asks implementations for. A manifest declares
     each judgment type once (Rob, 2026-12-15), which keeps the inline names
@@ -675,17 +645,13 @@ def _parse_judgment_items(
         elif document_keys:
             _reject_pre_3c_placement(index, item)
             in_file = f"{source_file}: " if source_file else ""
-            warnings.warn(
+            raise OpenSRMV2ParseError(
                 f"{in_file}{where} is an embedded `kind: JudgmentSLO` document, which "
                 f"OpenSRM v2 does not allow (CORE §5.1): list the judgment SLO "
                 f"inline (the document's spec: block, as the item itself) or "
                 f"move the document to its own file and $ref it. Inline, its "
-                f"name becomes '{service_name}-<judgment_type>'. A later "
-                f"nthlayer-common major will refuse this form.",
-                EmbeddedJudgmentSLOWarning,
-                stacklevel=_caller_outside_package(),
+                f"name becomes '{service_name}-<judgment_type>'."
             )
-            slo = _judgment_slo_from_document(item, service_name, where, service_required=False)
         else:
             _reject_pre_3c_placement(index, item)
             slo = _judgment_slo_from_inline(item, service_name, where)
@@ -738,7 +704,7 @@ def _parse_judgment_ref(
             f"apiVersion {document.get('apiVersion')!r}, kind {document.get('kind')!r}"
         )
     _reject_pre_3c_placement(index, document)
-    slo = _judgment_slo_from_document(document, service_name, ref_where, service_required=True)
+    slo = _judgment_slo_from_document(document, service_name, ref_where)
     slo.source_ref = ref
     return slo
 
@@ -795,10 +761,9 @@ def _judgment_slo_from_document(
     data: dict[str, Any],
     service_name: str,
     where: str,
-    *,
-    service_required: bool,
 ) -> SLODefinition:
-    """A ``kind: JudgmentSLO`` document, $ref'd or (deprecated) embedded."""
+    """A $ref'd ``kind: JudgmentSLO`` document, which must declare
+    spec.service (CORE §5.1)."""
     js_spec = data.get("spec", {})
     js_metadata = data.get("metadata", {})
     # Mapping guards: a scalar spec/metadata/target otherwise leaked
@@ -816,7 +781,7 @@ def _judgment_slo_from_document(
         raise OpenSRMV2ParseError(f"Judgment SLO {label} spec must be a mapping")
 
     judgment_type = _judgment_type(js_spec, label, field="spec.judgment_type")
-    _check_judgment_owner(js_spec, service_name, label, required=service_required)
+    _check_judgment_owner(js_spec, service_name, label, required=True)
     return _build_judgment_slo(
         name, judgment_type, js_spec, label=label,
         description=js_metadata.get("displayName"),

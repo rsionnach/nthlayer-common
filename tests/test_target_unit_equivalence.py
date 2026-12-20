@@ -77,11 +77,8 @@ spec:
   owner: {{group: 'group:default/t'}}
   service: {{name: svc, type: ai-gate}}
   judgment_slo:
-    - metadata: {{name: guard}}
-      spec:
-        service: svc
-        judgment_type: {judgment_type}
-        target: {{{target_block}}}
+    - judgment_type: {judgment_type}
+      target: {{{target_block}}}
 """)
 
 
@@ -242,11 +239,8 @@ spec:
   owner: {{group: 'group:default/t'}}
   service: {{name: svc, type: ai-gate}}
   judgment_slo:
-    - metadata: {{name: guard}}
-      spec:
-        service: svc
-        judgment_type: {judgment_type}
-        target: {{{slo_target}}}
+    - judgment_type: {judgment_type}
+      target: {{{slo_target}}}
   contracts:
     - name: caller-contract
       promise:
