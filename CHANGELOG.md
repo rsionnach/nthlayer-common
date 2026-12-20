@@ -4,6 +4,28 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [6.0.0](https://github.com/rsionnach/nthlayer-common/compare/v5.25.0...v6.0.0) (2026-12-20)
+
+
+### ⚠ BREAKING CHANGES
+
+* a manifest listing an embedded kind: JudgmentSLO document no longer loads (5.22.0 to 5.25.x loaded it with a warning), and nthlayer_common.manifest.EmbeddedJudgmentSLOWarning is removed.
+
+### Features
+
+* refuse the embedded kind: JudgmentSLO item · opensrm-wb6v ([f9ca860](https://github.com/rsionnach/nthlayer-common/commit/f9ca8604514d303000e95db865215573feec165d))
+
+
+### Bug Fixes
+
+* refuse an unknown dependency criticality · opensrm-pkre ([8c53d5c](https://github.com/rsionnach/nthlayer-common/commit/8c53d5c3cee45d823f4bd63a2e2af44523e4646b))
+
+
+### Documentation
+
+* fold advisory notes into the criticality change · opensrm-8avo ([c2476f0](https://github.com/rsionnach/nthlayer-common/commit/c2476f0940a595b3275506671d0b721a6d8177ed))
+* fold advisory notes into the wb6v comments · opensrm-wb6v ([3a4e077](https://github.com/rsionnach/nthlayer-common/commit/3a4e077e301ae26a9609a88fb7892451630cd98a))
+
 ## [5.25.0](https://github.com/rsionnach/nthlayer-common/compare/v5.24.1...v5.25.0) (2026-12-19)
 
 
