@@ -1,4 +1,4 @@
-"""spec.judgment_slo items: inline, $ref, embedded, and ownership (opensrm-a742).
+"""spec.judgment_slo items: inline, $ref, embedded (refused), and ownership (opensrm-a742).
 
 Every rule here traces to the spec or to a ruling, not to the parser:
 
@@ -11,8 +11,8 @@ Every rule here traces to the spec or to a ruling, not to the parser:
 - Rob, 2026-12-15: an inline item is named ``{service}-{judgment_type}`` and
   a manifest declares each judgment type once; ``service`` is optional on a
   template's items too; the embedded ``kind: JudgmentSLO`` document (the
-  only form this parser read before a742) still loads, with a
-  warning (EmbeddedJudgmentSLOWarning, a FutureWarning so that it shows);
+  only form this parser read before a742) loaded with a warning until
+  nthlayer-common 6.0.0, which refuses it (opensrm-wb6v);
   one ``$ref`` rule for OpenSLO and judgment documents
   (relative, may use ``../``, inside the load root, which defaults to the
   manifest's directory; absolute paths and URIs refused).
@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import copy
 import shutil
-import warnings
 from pathlib import Path
 from typing import Any
 
@@ -34,7 +33,7 @@ import pytest
 import yaml
 from conftest import opensrm_spec_dir
 
-from nthlayer_common.manifest import EmbeddedJudgmentSLOWarning, ManifestLoadError, load_manifest
+from nthlayer_common.manifest import ManifestLoadError, load_manifest
 
 SPEC_V2 = opensrm_spec_dir() / "spec" / "v2"
 AI_GATE = SPEC_V2 / "examples" / "services" / "ai-gate.yaml"
@@ -422,7 +421,7 @@ def test_openslo_refs_follow_the_same_rule(tmp_path):
     ]
 
 
-# --- the embedded document (deprecated) ----------------------------------------
+# --- the embedded document (refused since 6.0.0, opensrm-wb6v) ----------------
 
 
 def _embedded(source: Path, service: str | None) -> dict[str, Any]:
@@ -434,79 +433,36 @@ def _embedded(source: Path, service: str | None) -> dict[str, Any]:
     return document
 
 
-def test_an_embedded_document_loads_with_a_warning_naming_the_file(tmp_path):
-    source = JUDGMENT_DOCS / "01-reversal-rate.yaml"
-    path = _write(tmp_path, _with_items([_embedded(source, OWNER)]))
-
-    with pytest.warns(EmbeddedJudgmentSLOWarning) as caught:
-        manifest = load_manifest(path)
-
-    (warning,) = caught.list
-    assert str(warning.message).startswith(f"{path}: spec.judgment_slo[0] is an embedded")
-    # Attributed to the code that loaded the manifest, not a library line.
-    assert warning.filename == __file__
-    (slo,) = manifest.get_judgment_slos()
-    assert slo.name == yaml.safe_load(source.read_text())["metadata"]["name"]
-
-
-def test_the_embedded_form_warning_shows_under_default_filters(tmp_path):
-    """Python hides a DeprecationWarning outside __main__ by default; the
-    warning exists to reach the people loading manifests, so it must not be
-    one. Run in a fresh interpreter, whose filters are the defaults."""
-    import json
-    import subprocess
-    import sys
-
+def test_an_embedded_document_is_refused_naming_the_file_and_the_fix(tmp_path):
     path = _write(tmp_path, _with_items([_embedded(JUDGMENT_DOCS / "01-reversal-rate.yaml", OWNER)]))
-    script = (
-        "import json, sys, warnings\n"
-        "from nthlayer_common.manifest import load_manifest\n"
-        "with warnings.catch_warnings(record=True) as caught:\n"
-        "    load_manifest(sys.argv[2])\n"
-        "print(json.dumps([w.category.__name__ for w in caught]))\n"
-    )
-    # A module (not -c): -c code runs as __main__, which the defaults show.
-    (tmp_path / "probe.py").write_text(script)
-    done = subprocess.run(
-        [sys.executable, "-c", "import runpy, sys; runpy.run_path(sys.argv[1], run_name='probe')",
-         str(tmp_path / "probe.py"), str(path)],
-        capture_output=True, text=True, check=False,
-    )
 
-    assert done.returncode == 0, done.stderr
-    assert json.loads(done.stdout) == ["EmbeddedJudgmentSLOWarning"]
-    # Shown by default because it is a FutureWarning; a UserWarning would be
-    # too, but would not say the form is going away.
-    assert issubclass(EmbeddedJudgmentSLOWarning, FutureWarning)
+    with pytest.raises(ManifestLoadError) as raised:
+        load_manifest(path)
+
+    message = str(raised.value)
+    assert f"{path}: spec.judgment_slo[0] is an embedded `kind: JudgmentSLO` document" in message
+    assert "inline" in message and "$ref" in message
+    assert f"'{OWNER}-<judgment_type>'" in message
 
 
-def test_an_embedded_document_may_omit_its_service(tmp_path):
-    document = _with_items([_embedded(JUDGMENT_DOCS / "01-reversal-rate.yaml", None)])
+@pytest.mark.parametrize("service", [None, OWNER], ids=["no-service", "the-owner"])
+def test_an_embedded_document_is_refused_whatever_its_service(service, tmp_path):
+    document = _with_items([_embedded(JUDGMENT_DOCS / "01-reversal-rate.yaml", service)])
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", EmbeddedJudgmentSLOWarning)
-        manifest = load_manifest(_write(tmp_path, document))
-
-    assert [s.judgment_type for s in manifest.get_judgment_slos()] == ["reversal_rate"]
-
-
-def test_an_embedded_document_naming_another_service_is_refused(tmp_path):
-    source = JUDGMENT_DOCS / "01-reversal-rate.yaml"
-    assert yaml.safe_load(source.read_text())["spec"]["service"] != OWNER
-    document = _with_items([_embedded(source, yaml.safe_load(source.read_text())["spec"]["service"])])
-
-    with (
-        warnings.catch_warnings(),
-        pytest.raises(ManifestLoadError, match="belongs to the manifest's service"),
-    ):
-        warnings.simplefilter("ignore", EmbeddedJudgmentSLOWarning)
+    with pytest.raises(ManifestLoadError, match="is an embedded `kind: JudgmentSLO` document"):
         load_manifest(_write(tmp_path, document))
 
 
-def test_the_inline_form_raises_no_embedded_form_warning(tmp_path):
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", EmbeddedJudgmentSLOWarning)
-        load_manifest(_write(tmp_path, _ai_gate()))
+@pytest.mark.parametrize("key", ["apiVersion", "kind", "metadata", "spec"])
+def test_any_one_document_key_makes_an_item_an_embedded_document(key, tmp_path):
+    """The form is recognised by any of the four document keys, not only by
+    a whole document: an item written as {metadata, spec}, as the parser's
+    own tests once were, is refused the same way."""
+    whole = _embedded(JUDGMENT_DOCS / "01-reversal-rate.yaml", OWNER)
+    document = _with_items([{key: whole[key]}])
+
+    with pytest.raises(ManifestLoadError, match="is an embedded `kind: JudgmentSLO` document"):
+        load_manifest(_write(tmp_path, document))
 
 
 def test_an_inline_item_without_judgment_type_names_the_inline_field(tmp_path):

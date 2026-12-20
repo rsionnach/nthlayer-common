@@ -37,9 +37,10 @@ that ends in it is a position whose check is missing.
 The second half pins that nothing which loaded before this contract stopped
 loading, and nothing that failed started to load:
 ``fixtures/load_shape_matrix/loaded_before.json`` lists the cells that
-loaded on the commit before the fix. Two later departures are listed beside
-that test: v2 availability ratios (opensrm-f0co) and judgment SLO
-ownership (opensrm-a742).
+loaded on the commit before the fix. Three later departures are listed
+beside that test: v2 availability ratios (opensrm-f0co), judgment SLO
+ownership (opensrm-a742), and the embedded judgment SLO document refused
+since 6.0.0 (opensrm-wb6v), with the inline ai-gate added beside it.
 
 Cells are fed to the loader in place of what ``yaml.safe_load`` returns for
 the file (writing 40,000 YAML files takes minutes).
@@ -259,6 +260,14 @@ V2_AI_GATE: dict[str, Any] = {
     },
 }
 
+
+
+# The same ai-gate with its judgment SLOs inline, the schema's form. Since
+# nthlayer-common 6.0.0 the wrapped V2_AI_GATE above is refused whole
+# (opensrm-wb6v), so this is the document that gives the judgment SLO,
+# contract-promise and threshold blocks a loading path.
+V2_AI_GATE_INLINE: dict[str, Any] = copy.deepcopy(V2_AI_GATE)
+V2_AI_GATE_INLINE["spec"]["judgment_slo"] = [document["spec"] for document in _judgment_slos()]
 
 
 def _schema_form_judgment_slos() -> list[dict[str, Any]]:
@@ -522,6 +531,7 @@ V1_TEMPLATED: dict[str, Any] = {
 INLINE: dict[str, tuple[str, dict[str, Any], tuple[str, dict[str, Any]] | None]] = {
     "v2-full": ("inline/v2-full/service.yaml", V2_FULL, None),
     "v2-ai-gate": ("inline/v2-ai-gate/service.yaml", V2_AI_GATE, None),
+    "v2-ai-gate-inline": ("inline/v2-ai-gate-inline/service.yaml", V2_AI_GATE_INLINE, None),
     "v2-templated": (
         "inline/v2-templated/service.yaml",
         V2_TEMPLATED,
@@ -570,8 +580,8 @@ def _documents() -> dict[str, tuple[str, dict[str, Any]]]:
 
 DOCUMENTS = _documents()
 DOC_IDS = sorted(DOCUMENTS)
-# Seven inline documents, the spec's 17 and the ten srm/v1 manifests.
-assert len(DOC_IDS) == 34
+# Eight inline documents, the spec's 17 and the ten srm/v1 manifests.
+assert len(DOC_IDS) == 35
 
 # Id -> (the manifest that refers to the file, the file's path under the
 # work directory, its content): the templates, and the $ref target.
@@ -706,6 +716,8 @@ LOADS_UNMUTATED = {
     **{doc_id: True for doc_id in DOCUMENTS if doc_id.startswith("v1-")},
     **{doc_id: False for doc_id in DOCUMENTS if doc_id.startswith("v2-spec:")},
     "v2-schema-form": False,
+    # An embedded kind: JudgmentSLO document, refused since 6.0.0 (opensrm-wb6v).
+    "v2-ai-gate": False,
     "v2-spec:judgment-thresholds/all-five-types": True,
     "v2-spec:judgment-thresholds/calibration-both-bounds": True,
     "v2-spec:judgment-thresholds/feedback-latency-p50-only": True,
@@ -747,7 +759,7 @@ def test_the_inline_documents_reach_every_block(work):
     assert full.observability.prometheus_job == "checkout"
     assert full.ownership.escalation == "payments-oncall"
 
-    gate = _load(work / INLINE["v2-ai-gate"][0])
+    gate = _load(work / INLINE["v2-ai-gate-inline"][0])
     assert sorted(slo.judgment_type for slo in gate.slos) == [
         "audit_sampling", "escalation", "high_confidence_failure", "outcomes", "reversal_rate",
     ]
@@ -930,6 +942,13 @@ _RATIO_FIELDS = (".promise.availability", ".expected_availability")
 _RATIO_NEVER_PARSED = {"v2-templated/template:spec.contracts.0.promise.availability"}
 
 
+# f0co's departure is over the documents that loaded on adaa35b: V2_AI_GATE
+# did and is refused whole since 6.0.0; V2_AI_GATE_INLINE was added with
+# 6.0.0 and did not (opensrm-wb6v).
+_LOADED_ON_ADAA35B_ONLY = frozenset({"v2-ai-gate"})
+_ADDED_AFTER_ADAA35B = frozenset({"v2-ai-gate-inline"})
+
+
 def _ratio_positions() -> list[str]:
     found = []
     for position in POSITIONS:
@@ -938,7 +957,8 @@ def _ratio_positions() -> list[str]:
         if (
             position.endswith(_RATIO_FIELDS)
             and doc_id.startswith("v2-")
-            and LOADS_UNMUTATED[doc_id]
+            and (LOADS_UNMUTATED[doc_id] or doc_id in _LOADED_ON_ADAA35B_ONLY)
+            and doc_id not in _ADDED_AFTER_ADAA35B
             and position not in _RATIO_NEVER_PARSED
         ):
             found.append(position)
@@ -952,6 +972,11 @@ def _is_a_ratio(value: Any) -> bool:
     if isinstance(value, bool) or not isinstance(value, int | float):
         return False
     return 0 <= value <= 1
+
+
+# The cells of V2_AI_GATE_INLINE that load (its loading path), counted once
+# from the parser at 6.0.0 so that a change in it shows.
+LOADS_SINCE_A742_INLINE = 839
 
 
 def test_what_loaded_before_still_loads_and_nothing_else_does(work):
@@ -995,8 +1020,32 @@ def test_what_loaded_before_still_loads_and_nothing_else_does(work):
     assert len(refused_since_a742) == 5 * 23 + 15
     assert refused_since_a742 <= loaded_before
 
-    assert sorted(loaded_before - loads_now) == sorted(refused_since_f0co | refused_since_a742)
-    assert sorted(loads_now - loaded_before) == []
+    # opensrm-wb6v: nthlayer-common 6.0.0 refuses an embedded kind:
+    # JudgmentSLO document. V2_AI_GATE lists its judgment SLOs that way, so
+    # every cell of it that loaded is refused now, but the one that empties
+    # the list.
+    emptied = "v2-ai-gate:spec.judgment_slo=empty-list"
+    refused_since_wb6v = {
+        cell_id for cell_id in loaded_before if cell_id.startswith("v2-ai-gate:")
+    } - {emptied}
+    assert emptied in loaded_before & loads_now
+    assert len(refused_since_wb6v) == 1410
+
+    # The inline copy of it, V2_AI_GATE_INLINE, was added with 6.0.0. On
+    # adaa35b, which did not read an inline item (opensrm-a742), only the
+    # cell that empties the list loaded, so every other cell of it that
+    # loads now is a departure, of a742's making.
+    inline_emptied = "v2-ai-gate-inline:spec.judgment_slo=empty-list"
+    assert {c for c in loaded_before if c.startswith("v2-ai-gate-inline:")} == {inline_emptied}
+    loads_since_a742 = {
+        cell_id for cell_id in loads_now if cell_id.startswith("v2-ai-gate-inline:")
+    } - {inline_emptied}
+    assert len(loads_since_a742) == LOADS_SINCE_A742_INLINE
+
+    assert sorted(loaded_before - loads_now) == sorted(
+        refused_since_f0co | refused_since_a742 | refused_since_wb6v
+    )
+    assert sorted(loads_now - loaded_before) == sorted(loads_since_a742)
 
 
 # --------------------------------------------------------------------------

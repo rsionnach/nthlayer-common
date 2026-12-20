@@ -148,17 +148,14 @@ def v2_ai_gate_data():
             "service": {"name": "fraud-detect", "type": "ai-gate"},
             "judgment_slo": [
                 {
-                    "metadata": {"name": "fraud-reversal-rate"},
-                    "spec": {
-                        "judgment_type": "reversal_rate",
-                        "measurement": {"window": "7d", "source": "lineage"},
-                        "target": {"maximum_reversal_rate": 0.05},
-                        "breach_actions": [
-                            {"notify": "group:default/sre-payments"},
-                            {"create_case": {"priority": "P2"}},
-                            {"reduce_autonomy": {"agent": "fraud-agent", "new_autonomy_level": "advisor"}},
-                        ],
-                    },
+                    "judgment_type": "reversal_rate",
+                    "measurement": {"window": "7d", "source": "lineage"},
+                    "target": {"maximum_reversal_rate": 0.05},
+                    "breach_actions": [
+                        {"notify": "group:default/sre-payments"},
+                        {"create_case": {"priority": "P2"}},
+                        {"reduce_autonomy": {"agent": "fraud-agent", "new_autonomy_level": "advisor"}},
+                    ],
                 }
             ],
         },
@@ -371,11 +368,8 @@ class TestV2Parser:
                 "service": {"name": "svc", "type": "ai-gate"},
                 "judgment_slo": [
                     {
-                        "metadata": {"name": "bad"},
-                        "spec": {
-                            "judgment_type": "nonexistent_type",
-                            "target": {"something": 0.1},
-                        },
+                        "judgment_type": "nonexistent_type",
+                        "target": {"something": 0.1},
                     }
                 ],
             },
@@ -439,12 +433,9 @@ def test_v2_parser_handles_each_judgment_slo_type(
             "service": {"name": "svc", "type": "ai-gate"},
             "judgment_slo": [
                 {
-                    "metadata": {"name": f"svc-{judgment_type}"},
-                    "spec": {
-                        "judgment_type": judgment_type,
-                        "measurement": {"window": "7d", "source": "lineage"},
-                        "target": {target_field: target_value},
-                    },
+                    "judgment_type": judgment_type,
+                    "measurement": {"window": "7d", "source": "lineage"},
+                    "target": {target_field: target_value},
                 }
             ],
         },

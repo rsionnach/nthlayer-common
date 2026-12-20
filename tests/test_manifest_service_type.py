@@ -84,20 +84,15 @@ def test_worker_declaring_judgment_slo_is_rejected():
     parser must reject it too. Anything else is a parser-wider-than-schema
     divergence — precisely what this bead exists to eliminate.
     """
-    # Deliberately the wrapped `kind: JudgmentSLO` document shape, not the
-    # schema's flat inline one: the flat shape is blocked on opensrm-a742,
-    # and this test is about reclassification, not item shape. Using the
-    # shape the parser already handles keeps the two seams independent.
+    # The schema's inline item: the wrapped document shape this used to use
+    # is refused since 6.0.0 (opensrm-wb6v), whatever the service type.
     document = _v2_doc(
         {"name": "svc", "type": "worker"},
         judgment_slo=[
             {
-                "metadata": {"name": "svc-reversal-rate"},
-                "spec": {
-                    "service": "svc",
-                    "judgment_type": "reversal_rate",
-                    "target": {"maximum_reversal_rate": 0.05},
-                },
+                "service": "svc",
+                "judgment_type": "reversal_rate",
+                "target": {"maximum_reversal_rate": 0.05},
             }
         ],
     )
@@ -113,12 +108,9 @@ def test_ai_gate_declaring_judgment_slo_is_accepted():
         {"name": "svc", "type": "ai-gate"},
         judgment_slo=[
             {
-                "metadata": {"name": "svc-reversal-rate"},
-                "spec": {
-                    "service": "svc",
-                    "judgment_type": "reversal_rate",
-                    "target": {"maximum_reversal_rate": 0.05},
-                },
+                "service": "svc",
+                "judgment_type": "reversal_rate",
+                "target": {"maximum_reversal_rate": 0.05},
             }
         ],
     )

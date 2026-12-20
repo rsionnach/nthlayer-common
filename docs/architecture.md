@@ -413,10 +413,10 @@ a fourth directory walk** — three existed before this was shared
   belongs to the manifest's service: a `service` that is set must equal
   `spec.service.name` exactly, else the load is refused. A manifest
   declares each judgment type once. The embedded `kind: JudgmentSLO`
-  document (the pre-a742 form) still loads, with an
-  `EmbeddedJudgmentSLOWarning` (a `FutureWarning`, so Python shows it by
-  default) naming the file, attributed to the caller outside the package;
-  opensrm-wb6v refuses it in a later major.
+  document (the pre-a742 form: an item with `apiVersion`, `kind`,
+  `metadata` or `spec`) is refused since 6.0.0 with an error naming the
+  file and both replacements (opensrm-wb6v); 5.22.0 to 5.25.x loaded it
+  with an `EmbeddedJudgmentSLOWarning`, which 6.0.0 removes.
   `convert_v1_to_v2` emits the inline form, so a migrated judgment SLO is
   now named `{service}-{judgment_type}` where it was the bare judgment type
   before 5.22.0. Consumers keyed on the name (generate's goldens and
