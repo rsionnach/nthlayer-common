@@ -362,11 +362,11 @@ wheels = [
 
 [[package]]
 name = "circuitbreaker"
-version = "2.1.3"
+version = "2.3.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/df/ac/de7a92c4ed39cba31fe5ad9203b76a25ca67c530797f6bb420fff5f65ccb/circuitbreaker-2.1.3.tar.gz", hash = "sha256:1a4baee510f7bea3c91b194dcce7c07805fe96c4423ed5594b75af438531d084", size = 10787, upload-time = "2025-03-31T08:12:08.963Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/99/f4/6aab4f01247a5d4104ae19b85c61d89bf3ac57eb3f0add55f0d498e98a92/circuitbreaker-2.3.0.tar.gz", hash = "sha256:8c5a3f39eea40a52ba09c0a356b8da872b7d71608408c79b66d3c7516632b8c2", size = 11981, upload-time = "2026-12-15T08:57:00.618Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ae/34/15f08edd4628f65217de1fc3c1a27c82e46fe357d60c217fc9881e12ebcc/circuitbreaker-2.1.3-py3-none-any.whl", hash = "sha256:87ba6a3ed03fdc7032bc175561c2b04d52ade9d5faf94ca2b035fbdc5e6b1dd1", size = 7737, upload-time = "2025-03-31T08:12:07.802Z" },
+    { url = "https://files.pythonhosted.org/packages/ff/6e/fc1e74b82d1a61bcda8a6ec36c36744b67c9c444b674e41bb2eb55b3e164/circuitbreaker-2.3.0-py3-none-any.whl", hash = "sha256:1be3c42840d623eb656c76c64fd8364d7c03f1081decda2b0af84e974be073fc", size = 8194, upload-time = "2026-12-15T08:56:59.627Z" },
 ]
 
 [[package]]
