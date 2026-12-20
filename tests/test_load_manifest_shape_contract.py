@@ -237,9 +237,8 @@ def _judgment_slos() -> list[dict[str, Any]]:
 
 
 # An ai-gate: the judgment SLOs in the wrapped ``kind: JudgmentSLO`` form
-# this parser reads (the schema's flat inline item is services/ai-gate.yaml,
-# among the spec examples; opensrm-a742), a judgment promise on a contract,
-# and thresholds.
+# this parser read until 6.0.0, which refuses it (opensrm-wb6v; it is kept
+# for its baseline), a judgment promise on a contract, and thresholds.
 V2_AI_GATE: dict[str, Any] = {
     "apiVersion": "opensrm.nthlayer.io/v2",
     "kind": "ServiceManifest",
@@ -281,8 +280,9 @@ def _schema_form_judgment_slos() -> list[dict[str, Any]]:
 
 
 # The positions the schema declares and no loading document can hold: the
-# flat judgment SLO item (this parser reads the wrapped form), and the
-# keys the schema declares on a threshold in order to refuse them
+# audit_backlog bound the schema still declares on an audit_sampling target
+# (decision 3c), and the keys the schema declares on a threshold in order to
+# refuse them
 # (opensrm-l33e). The parser refuses this document; its cells must still
 # be refusals, not crashes.
 V2_SCHEMA_FORM: dict[str, Any] = {
@@ -945,7 +945,7 @@ _RATIO_NEVER_PARSED = {"v2-templated/template:spec.contracts.0.promise.availabil
 # f0co's departure is over the documents that loaded on adaa35b: V2_AI_GATE
 # did and is refused whole since 6.0.0; V2_AI_GATE_INLINE was added with
 # 6.0.0 and did not (opensrm-wb6v).
-_LOADED_ON_ADAA35B_ONLY = frozenset({"v2-ai-gate"})
+_REFUSED_SINCE_ADAA35B = frozenset({"v2-ai-gate"})
 _ADDED_AFTER_ADAA35B = frozenset({"v2-ai-gate-inline"})
 
 
@@ -957,7 +957,7 @@ def _ratio_positions() -> list[str]:
         if (
             position.endswith(_RATIO_FIELDS)
             and doc_id.startswith("v2-")
-            and (LOADS_UNMUTATED[doc_id] or doc_id in _LOADED_ON_ADAA35B_ONLY)
+            and (LOADS_UNMUTATED[doc_id] or doc_id in _REFUSED_SINCE_ADAA35B)
             and doc_id not in _ADDED_AFTER_ADAA35B
             and position not in _RATIO_NEVER_PARSED
         ):

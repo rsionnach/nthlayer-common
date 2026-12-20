@@ -604,13 +604,14 @@ def _parse_judgment_items(
     - an inline JudgmentSLOSpec (the schema's form): named
       ``{service}-{judgment_type}``, its ``service`` optional;
     - ``{$ref: path}`` to a standalone ``kind: JudgmentSLO`` document, which
-      must declare ``spec.service`` and keeps its ``metadata.name``;
+      must declare ``spec.service`` and keeps its ``metadata.name``.
+
     An embedded ``kind: JudgmentSLO`` document (an item with apiVersion,
     kind, metadata or spec), the only form this parser read before a742, is
     refused with the fix: the schema refuses it (CORE §5.1), and
     nthlayer-common 5.22 to 5.25 loaded it with a warning first (opensrm-wb6v).
 
-    Every form belongs to the manifest's service: a ``service`` that is set
+    Every accepted form belongs to the manifest's service: a ``service`` that is set
     must equal *service_name* exactly. The schema cannot compare the two, so
     this is the check §5.1 asks implementations for. A manifest declares
     each judgment type once (Rob, 2026-12-15), which keeps the inline names
