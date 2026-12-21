@@ -5,8 +5,11 @@ circuit breaker), NOT a Provider protocol implementer.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import quote
+
+import yaml
 
 from nthlayer_common.clients.base import (
     BaseHTTPClient,
@@ -16,6 +19,16 @@ from nthlayer_common.clients.base import (
 from nthlayer_common.errors import ProviderError
 
 DEFAULT_USER_AGENT = "nthlayer-provider-mimir/0.1.0"
+
+# The ruler's rule-group configuration API [opensrm-nn35]. Both servers take
+# ONE rule group per POST ({namespace} in the path, the group as YAML in the
+# body) and answer 202:
+#   Mimir:  <prometheus-http-prefix>/config/v1/rules, prefix /prometheus by
+#           default (-http.prometheus-http-prefix); Mimir HTTP API, Ruler.
+#   Cortex: /api/v1/rules (legacy <legacy-http-prefix>/rules); Cortex HTTP
+#           API, Ruler.
+MIMIR_RULES_API_PATH = "/prometheus/config/v1/rules"
+CORTEX_RULES_API_PATH = "/api/v1/rules"
 
 
 class MimirRulerError(ProviderError):
@@ -31,15 +44,45 @@ class RulerPushResult:
     status_code: int = 0
     message: str = ""
     groups_pushed: int = 0
+    # Names of the groups the ruler refused, when some were accepted.
+    failed_groups: list[str] = field(default_factory=list)
+
+
+def _rule_groups(rules_yaml: str) -> list[dict[str, Any]]:
+    """The rule groups of a Prometheus rules file, checked before any request.
+
+    The ruler stores a group under its name, so a group without one is
+    refused by the server ("rule group name must not be empty") and two
+    groups with one name would overwrite each other.
+    """
+    try:
+        document = yaml.safe_load(rules_yaml)
+    except yaml.YAMLError as e:
+        raise MimirRulerError(f"Rules file is not valid YAML: {e}") from e
+    groups = document.get("groups") if isinstance(document, dict) else None
+    if not isinstance(groups, list) or not groups:
+        raise MimirRulerError("Rules file has no rule groups (expected a non-empty 'groups' list)")
+    seen: set[str] = set()
+    for index, group in enumerate(groups):
+        name = group.get("name") if isinstance(group, dict) else None
+        if not isinstance(name, str) or not name.strip():
+            raise MimirRulerError(f"Rule group {index} has no name")
+        if name in seen:
+            raise MimirRulerError(f"Rule group name {name!r} appears more than once")
+        seen.add(name)
+    return groups
 
 
 class MimirRulerProvider(BaseHTTPClient):
     """Push alert rules to Mimir/Cortex Ruler API.
 
-    API endpoints:
-        POST /api/v1/rules/{namespace} - Create/update rule groups
-        DELETE /api/v1/rules/{namespace}/{groupName} - Delete rule group
-        GET /api/v1/rules - List all rules
+    API endpoints, under ``rules_api_path`` (MIMIR_RULES_API_PATH by default;
+    pass CORTEX_RULES_API_PATH for Cortex, or Mimir's path under a
+    non-default prometheus HTTP prefix):
+        POST {path}/{namespace} - Create/update ONE rule group
+        DELETE {path}/{namespace}/{groupName} - Delete rule group
+        DELETE {path}/{namespace} - Delete namespace
+        GET {path} - List all rule groups (YAML)
     """
 
     def __init__(
@@ -54,6 +97,7 @@ class MimirRulerProvider(BaseHTTPClient):
         user_agent: str = DEFAULT_USER_AGENT,
         max_retries: int = 3,
         backoff_factor: float = 2.0,
+        rules_api_path: str = MIMIR_RULES_API_PATH,
     ) -> None:
         super().__init__(
             base_url=ruler_url,
@@ -65,6 +109,10 @@ class MimirRulerProvider(BaseHTTPClient):
         self._api_key = api_key
         self._user_agent = user_agent
         self._auth = (username, password) if username and password else None
+        self._rules_api_path = "/" + rules_api_path.strip("/")
+
+    def _namespace_path(self, namespace: str) -> str:
+        return f"{self._rules_api_path}/{quote(namespace, safe='')}"
 
     def _auth_tuple(self) -> tuple[str, str] | None:
         """Provide basic auth credentials if configured."""
@@ -83,34 +131,57 @@ class MimirRulerProvider(BaseHTTPClient):
         return headers
 
     async def push_rules(self, namespace: str, rules_yaml: str) -> RulerPushResult:
-        """Push rule groups to a namespace."""
-        try:
-            await self._request(
-                "POST",
-                f"/api/v1/rules/{namespace}",
-                content=rules_yaml,
-                headers={"Content-Type": "application/yaml"},
-            )
-            groups_count = rules_yaml.count("- name:")
+        """Push each rule group of a rules file to a namespace, one per request.
+
+        Raises MimirRulerError when the file has no valid groups (nothing is
+        sent) or when the ruler refuses every group. When it refuses only
+        some, returns a failed result naming them.
+        """
+        groups = _rule_groups(rules_yaml)
+        path = self._namespace_path(namespace)
+        pushed: list[str] = []
+        failures: dict[str, str] = {}
+        for group in groups:
+            try:
+                await self._request(
+                    "POST",
+                    path,
+                    content=yaml.safe_dump(group, sort_keys=False),
+                    headers={"Content-Type": "application/yaml"},
+                )
+                pushed.append(group["name"])
+            except (RetryableHTTPError, PermanentHTTPError) as e:
+                failures[group["name"]] = str(e)
+
+        if not pushed:
+            detail = "; ".join(f"{name}: {error}" for name, error in failures.items())
+            raise MimirRulerError(f"Mimir push failed for {self._base_url}: {detail}")
+        if failures:
             return RulerPushResult(
-                success=True,
+                success=False,
                 namespace=namespace,
-                status_code=200,
-                message="Rules pushed successfully",
-                groups_pushed=groups_count,
+                message=(
+                    f"Pushed {len(pushed)} of {len(groups)} rule groups; refused: "
+                    + "; ".join(f"{name}: {error}" for name, error in failures.items())
+                ),
+                groups_pushed=len(pushed),
+                failed_groups=list(failures),
             )
-        except (RetryableHTTPError, PermanentHTTPError) as e:
-            raise MimirRulerError(
-                f"Mimir push failed for {self._base_url}: {e}"
-            ) from e
+        return RulerPushResult(
+            success=True,
+            namespace=namespace,
+            status_code=202,
+            message="Rules pushed successfully",
+            groups_pushed=len(pushed),
+        )
 
     async def delete_rules(
         self, namespace: str, group_name: str | None = None
     ) -> bool:
-        """Delete rules from a namespace."""
-        path = f"/api/v1/rules/{namespace}"
+        """Delete a rule group, or a whole namespace when no group is named."""
+        path = self._namespace_path(namespace)
         if group_name:
-            path = f"{path}/{group_name}"
+            path = f"{path}/{quote(group_name, safe='')}"
         try:
             await self._request("DELETE", path)
             return True
@@ -118,9 +189,9 @@ class MimirRulerProvider(BaseHTTPClient):
             raise MimirRulerError(f"Failed to delete rules: {e}") from e
 
     async def list_rules(self) -> dict[str, Any]:
-        """List all rules across all namespaces."""
+        """List all rule groups, keyed by namespace (the ruler answers in YAML)."""
         try:
-            return await self._request("GET", "/api/v1/rules")
+            return await self._request("GET", self._rules_api_path)
         except (RetryableHTTPError, PermanentHTTPError) as e:
             raise MimirRulerError(f"Failed to list rules: {e}") from e
 

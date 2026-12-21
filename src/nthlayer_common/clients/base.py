@@ -4,6 +4,7 @@ from typing import Any
 
 import httpx
 import structlog
+import yaml
 from circuitbreaker import CircuitBreaker
 from tenacity import (
     retry,
@@ -129,7 +130,12 @@ class BaseHTTPClient:
                 content_type = response.headers.get("content-type", "")
                 if "application/json" in content_type:
                     return response.json()
-                # Non-JSON success response (e.g. YAML upload acknowledgment)
+                if "yaml" in content_type:
+                    # The Mimir/Cortex ruler lists rule groups as YAML
+                    # (application/yaml) [opensrm-nn35].
+                    document = yaml.safe_load(response.text)
+                    return document if isinstance(document, dict) else {}
+                # Other non-JSON success response (e.g. an upload acknowledgment)
                 return {}
 
         except httpx.HTTPStatusError as exc:
