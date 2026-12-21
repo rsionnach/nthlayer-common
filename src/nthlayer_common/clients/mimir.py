@@ -72,19 +72,21 @@ def _rule_groups(rules_yaml: str) -> list[tuple[str, str]]:
     # The loaded document is a mapping with a list under 'groups', so the
     # composed one is too, with one node per group in the same order (the
     # last 'groups' key, the one the loader kept).
-    groups_nodes = [value for key, value in root.value if key.value == "groups"]
-    if not groups_nodes:
+    groups_values = [value for key, value in root.value if key.value == "groups"]
+    if not groups_values:
         # 'groups' came from a merge key (<<: *anchor), so no group's text
         # stands on its own in the file.
         raise MimirRulerError("Rule groups cannot be sent on their own ('groups' is merged in)")
-    group_nodes = groups_nodes[-1].value
+    group_item_nodes = groups_values[-1].value
 
     result: list[tuple[str, str]] = []
     seen: set[str] = set()
-    for index, (group, node) in enumerate(zip(groups, group_nodes, strict=True)):
+    for index, (group, node) in enumerate(zip(groups, group_item_nodes, strict=True)):
         name = _group_name(node)
         if not name.strip():
-            raise MimirRulerError(f"Rule group {index} has no name")
+            raise MimirRulerError(
+                f"Rule group {index + 1} of {len(groups)} has no name (add a 'name:' key)"
+            )
         if name in seen:
             raise MimirRulerError(f"Rule group name {name!r} appears more than once")
         seen.add(name)
@@ -190,8 +192,9 @@ class MimirRulerProvider(BaseHTTPClient):
     async def push_rules(self, namespace: str, rules_yaml: str) -> RulerPushResult:
         """Push each rule group of a rules file to a namespace, one per request.
 
-        Raises MimirRulerError when the file has no valid groups (nothing is
-        sent) or when the ruler refuses every group. When it refuses only
+        Raises MimirRulerError when any group cannot be pushed (no name, a
+        repeated name, text that cannot stand alone; nothing is sent) or when
+        the ruler refuses every group. When it refuses only
         some, returns a failed result naming them.
         """
         groups = _rule_groups(rules_yaml)
@@ -210,23 +213,22 @@ class MimirRulerProvider(BaseHTTPClient):
             except (RetryableHTTPError, PermanentHTTPError) as e:
                 failures[name] = str(e)
 
+        detail = "; ".join(f"{name}: {error}" for name, error in failures.items())
         if not pushed:
-            detail = "; ".join(f"{name}: {error}" for name, error in failures.items())
             raise MimirRulerError(f"Mimir push failed for {self._base_url}: {detail}")
         if failures:
             return RulerPushResult(
                 success=False,
                 namespace=namespace,
-                message=(
-                    f"Pushed {len(pushed)} of {len(groups)} rule groups; refused: "
-                    + "; ".join(f"{name}: {error}" for name, error in failures.items())
-                ),
+                message=f"Pushed {len(pushed)} of {len(groups)} rule groups; refused: {detail}",
                 groups_pushed=len(pushed),
                 failed_groups=list(failures),
             )
         return RulerPushResult(
             success=True,
             namespace=namespace,
+            # The ruler's documented success status for every group; the
+            # base client does not return the observed one.
             status_code=202,
             message="Rules pushed successfully",
             groups_pushed=len(pushed),
