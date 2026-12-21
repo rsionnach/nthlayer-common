@@ -25,7 +25,6 @@ from nthlayer_common.manifest.models import (
     ContractPromise,
     DecisionValue,
     Dependency,
-    DependencyCriticality,
     DependencySLO,
     FailureCost,
     FallbackDeclaration,
@@ -83,6 +82,9 @@ from nthlayer_common.manifest.thresholds import (
 )
 
 logger = structlog.get_logger()
+
+# The tier a v2 manifest gets when metadata.labels.tier is absent (opensrm-ely6).
+DEFAULT_V2_TIER = "standard"
 
 
 class OpenSRMV2ParseError(Exception):
@@ -208,10 +210,21 @@ def parse_opensrm_v2(
 
     # Tier from labels
     labels = _mapping(metadata.get("labels", {}), "metadata.labels")
-    tier = labels.get("tier")
-    if not tier:
+    # The v2 schema does not require labels.tier, so an absent label loads as
+    # the middle tier rather than refusing a schema-valid manifest
+    # (opensrm-ely6, Rob 2026-12-21). A label that is present but not a tier
+    # is still refused, by ReliabilityManifest's tier check.
+    tier = labels.get("tier", DEFAULT_V2_TIER)
+    if tier is None or tier == "":
         raise OpenSRMV2ParseError(
-            "metadata.labels.tier is required. Set to: critical, high, standard, or low"
+            "metadata.labels.tier is empty. Set it to critical, high, standard or "
+            "low, or leave it out for standard."
+        )
+    # labels is the schema's StringMap, so 0, false or 1 is a type error, not
+    # an empty or unknown tier.
+    if not isinstance(tier, str):
+        raise OpenSRMV2ParseError(
+            f"metadata.labels.tier must be a string, got {type(tier).__name__}."
         )
 
     # Service identity
@@ -1208,19 +1221,17 @@ def _parse_dependencies(deps_data: list[dict[str, Any]]) -> list[Dependency]:
         # Infer type from context
         dep_type = dep_data.get("type", "api")
 
-        # Criticality
-        criticality = None
-        critical = False
+        # v2 has no criticality key (AUTHORING.md 4.7: "There is no
+        # `critical:` flag in v2"; `fallback` says what happens when the
+        # dependency fails). Reading it anyway made a key the schema does not
+        # define the only way to mark a v2 dependency critical, and a typo in
+        # it only logged a warning. Refused outright (opensrm-ely6, Rob
+        # 2026-12-21).
         if "criticality" in dep_data:
-            try:
-                criticality = DependencyCriticality(dep_data["criticality"])
-                critical = criticality in (DependencyCriticality.CRITICAL, DependencyCriticality.HIGH)
-            except ValueError:
-                logger.warning(
-                    "invalid_dependency_criticality",
-                    criticality=dep_data["criticality"],
-                    dependency=name,
-                )
+            raise OpenSRMV2ParseError(
+                f"Dependency {name!r}: v2 has no 'criticality' key. Declare what "
+                f"happens when it fails with 'fallback' (type, description) instead."
+            )
 
         # Fallback declaration
         fallback = None
@@ -1235,8 +1246,8 @@ def _parse_dependencies(deps_data: list[dict[str, Any]]) -> list[Dependency]:
         dependencies.append(Dependency(
             name=name,
             type=dep_type,
-            critical=critical,
-            criticality=criticality,
+            critical=False,
+            criticality=None,
             slo=slo,
             service_ref=service_ref,
             contract_ref=dep_data.get("contract_ref"),

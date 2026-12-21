@@ -22,9 +22,36 @@ class TestTier:
 
 
 class TestTierConfigs:
-    def test_three_tiers(self):
-        assert len(TIER_CONFIGS) == 3
-        assert set(TIER_CONFIGS.keys()) == {"critical", "standard", "low"}
+    def test_four_tiers(self):
+        assert set(TIER_CONFIGS.keys()) == {"critical", "high", "standard", "low"}
+        assert all(config.name == name for name, config in TIER_CONFIGS.items())
+
+    def test_every_tier_the_manifest_accepts_has_a_config(self):
+        # opensrm-ely6: the manifest loaders accepted 'high' with no row
+        # here, so get_tier_config('high') raised.
+        from nthlayer_common.manifest import VALID_TIERS as MANIFEST_TIERS
+
+        for tier in MANIFEST_TIERS:
+            assert get_tier_config(tier).name == tier
+
+    def test_high_sits_between_critical_and_standard(self):
+        critical, high, standard = (
+            TIER_CONFIGS["critical"], TIER_CONFIGS["high"], TIER_CONFIGS["standard"]
+        )
+        assert standard.availability_target <= high.availability_target <= critical.availability_target
+        assert critical.latency_p99_ms <= high.latency_p99_ms <= standard.latency_p99_ms
+        assert high.error_budget_blocking_pct is not None
+        assert high.error_budget_blocking_pct < critical.error_budget_blocking_pct
+        # Warning thresholds are not ordered across tiers (low warns at 30),
+        # so high's is pinned to critical's and standard's shared value.
+        assert (
+            critical.error_budget_warning_pct
+            == high.error_budget_warning_pct
+            == standard.error_budget_warning_pct
+            == 20.0
+        )
+        assert high.pagerduty_urgency == "high"
+        assert Tier.HIGH == "high"
 
     def test_critical_config(self):
         c = TIER_CONFIGS["critical"]
@@ -113,7 +140,7 @@ class TestGetSloTargets:
 
 class TestConstants:
     def test_tier_names(self):
-        assert TIER_NAMES == ("critical", "standard", "low")
+        assert TIER_NAMES == ("critical", "high", "standard", "low")
 
     def test_valid_tiers_includes_aliases(self):
         assert "tier-1" in VALID_TIERS

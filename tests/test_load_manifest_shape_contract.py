@@ -174,7 +174,6 @@ V2_FULL: dict[str, Any] = {
                 "expected_latency_p99": "50ms",
                 "fallback": {"type": "fail_closed", "description": "no store, no order"},
                 "type": "database",
-                "criticality": "critical",
             }
         ],
         "instrumentation": {
@@ -711,6 +710,13 @@ def outcome(cell_id: str, work: Path) -> str:
 # What each unmutated document does. Twelve of the spec's examples do not
 # load; the reason is the parser's, and each is an open bead or a file the
 # example refers to and the spec does not ship.
+LOADS_SINCE_ELY6 = frozenset({
+    "v2-spec:minimal",
+    "v2-spec:services/ai-gate-without-judgment-slos",
+    "v2-spec:services/batch",
+    "v2-spec:services/database",
+    "v2-spec:x-service-type",
+})
 LOADS_UNMUTATED = {
     **{doc_id: True for doc_id in INLINE},
     **{doc_id: True for doc_id in DOCUMENTS if doc_id.startswith("v1-")},
@@ -724,8 +730,24 @@ LOADS_UNMUTATED = {
     "v2-spec:judgment-thresholds/segments-two-dimensions": True,
     "v2-spec:judgment-thresholds/single-bounds": True,
     "v2-spec:migration/api-full-v2": True,
+    # opensrm-ely6: a v2 manifest without metadata.labels.tier loads as
+    # standard. These five spec examples declare no tier label, which was
+    # their only refusal.
+    **{doc_id: True for doc_id in LOADS_SINCE_ELY6},
 }
 assert set(LOADS_UNMUTATED) == set(DOCUMENTS)
+
+
+def _declares_tier(document: Any) -> bool:
+    """Whether a document sets metadata.labels.tier, read from the document,
+    not from the parser."""
+    metadata = document.get("metadata") if isinstance(document, dict) else None
+    labels = metadata.get("labels") if isinstance(metadata, dict) else None
+    return isinstance(labels, dict) and "tier" in labels
+
+
+# The five are exactly the spec examples with no tier label that load now.
+assert not any(_declares_tier(DOCUMENTS[doc_id][1]) for doc_id in LOADS_SINCE_ELY6)
 
 
 @pytest.mark.parametrize("doc_id", DOC_IDS)
@@ -959,6 +981,7 @@ def _ratio_positions() -> list[str]:
             and doc_id.startswith("v2-")
             and (LOADS_UNMUTATED[doc_id] or doc_id in _REFUSED_SINCE_ADAA35B)
             and doc_id not in _ADDED_AFTER_ADAA35B
+            and doc_id not in LOADS_SINCE_ELY6
             and position not in _RATIO_NEVER_PARSED
         ):
             found.append(position)
@@ -978,13 +1001,59 @@ def _is_a_ratio(value: Any) -> bool:
 # from the parser at 6.0.0 so that a change in it shows.
 LOADS_SINCE_A742_INLINE = 839
 
+# opensrm-ely6. V2_FULL's dependency lost its criticality key, which v2 now
+# refuses (AUTHORING.md 4.7), so the cells at that position are gone from the
+# matrix; the baseline's cells there are set aside, not compared.
+_POSITIONS_REMOVED_BY_ELY6 = frozenset({"v2-full:spec.dependencies.0.criticality"})
+# The cells that load since ely6 in the v2 documents with no tier label.
+# Those documents are the five spec examples above, plus template-extension:
+# it is still refused unmutated for another reason, but its template's cells
+# that remove that reason now load. Pinned once from the parser at ely6, so
+# that any change in the count shows.
+LOADS_SINCE_ELY6_UNTIERED = 382
+
+
+def _owner(cell_id: str) -> str:
+    """The document a cell belongs to: a referred file's manifest, or the
+    document itself."""
+    position = cell_id.rsplit("=", 1)[0]
+    owner = position.rsplit(":", 1)[0]
+    return REFERRED_FILES[owner][0] if owner in REFERRED_FILES else owner
+
+
+def _loads_since_ely6_labels(loaded_before: set[str]) -> set[str]:
+    """A wrong value at metadata.labels that is a mapping with no 'tier' key,
+    in a document whose labels set a tier and whose unmutated form loaded
+    before: refused before (no tier label), loaded as standard since ely6.
+    Derived from the values and the rule, not from what the parser does."""
+    found = set()
+    for doc_id, (_, document) in DOCUMENTS.items():
+        if not doc_id.startswith("v2-") or not _declares_tier(document):
+            continue
+        # Only a document that loads unmutated and whose cells loaded before:
+        # one refused whole (the wrapped ai-gate since 6.0.0, the schema form
+        # always) gains nothing from its labels.
+        if not LOADS_UNMUTATED[doc_id] or not any(
+            cell.startswith(f"{doc_id}:") for cell in loaded_before
+        ):
+            continue
+        for kind, value in WRONG_VALUES.items():
+            cell = f"{doc_id}:metadata.labels={kind}"
+            if isinstance(value, dict) and "tier" not in value and cell in CELL_IDS:
+                found.add(cell)
+    return found
+
 
 def test_what_loaded_before_still_loads_and_nothing_else_does(work):
-    loaded_before = {
+    baseline = {
         f"{position}={kind}"
         for position, kinds in json.loads(LOADED_BEFORE.read_text()).items()
         for kind in kinds.split()
     }
+    removed = {c for c in baseline if c.rsplit("=", 1)[0] in _POSITIONS_REMOVED_BY_ELY6}
+    # The removed position did load before: setting it aside is not vacuous.
+    assert removed
+    loaded_before = baseline - removed
     assert loaded_before <= set(CELL_IDS)
     # The baseline is not empty: thousands of cells loaded before the fix.
     assert len(loaded_before) >= 5000
@@ -1037,15 +1106,31 @@ def test_what_loaded_before_still_loads_and_nothing_else_does(work):
     # loads now is a departure, of a742's making.
     inline_emptied = "v2-ai-gate-inline:spec.judgment_slo=empty-list"
     assert {c for c in loaded_before if c.startswith("v2-ai-gate-inline:")} == {inline_emptied}
+    loads_since_ely6_labels = _loads_since_ely6_labels(loaded_before)
     loads_since_a742 = {
         cell_id for cell_id in loads_now if cell_id.startswith("v2-ai-gate-inline:")
-    } - {inline_emptied}
+    } - {inline_emptied} - loads_since_ely6_labels
     assert len(loads_since_a742) == LOADS_SINCE_A742_INLINE
+
+    # opensrm-ely6: an absent tier label loads as standard.
+    assert loads_since_ely6_labels
+    untiered = {
+        doc_id
+        for doc_id, (_, document) in DOCUMENTS.items()
+        if doc_id.startswith("v2-") and not _declares_tier(document)
+    }
+    assert LOADS_SINCE_ELY6.issubset(untiered)
+    loads_since_ely6_spec = {
+        cell_id for cell_id in loads_now - loaded_before if _owner(cell_id) in untiered
+    }
+    assert len(loads_since_ely6_spec) == LOADS_SINCE_ELY6_UNTIERED
 
     assert sorted(loaded_before - loads_now) == sorted(
         refused_since_f0co | refused_since_a742 | refused_since_wb6v
     )
-    assert sorted(loads_now - loaded_before) == sorted(loads_since_a742)
+    assert sorted(loads_now - loaded_before) == sorted(
+        loads_since_a742 | loads_since_ely6_labels | loads_since_ely6_spec
+    )
 
 
 # --------------------------------------------------------------------------

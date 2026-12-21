@@ -6,6 +6,8 @@ Service tiers define reliability expectations, SLO targets, and deployment gates
 
 Tiers:
 - critical (Tier 1): Business-critical services requiring highest reliability
+- high: Important services, stricter than standard but not business-critical
+  (between Tier 1 and Tier 2; no legacy tier-N alias)
 - standard (Tier 2): Standard services with moderate reliability requirements
 - low (Tier 3): Low-priority services with relaxed reliability targets
 """
@@ -21,17 +23,18 @@ class Tier(StrEnum):
     """Service tier levels."""
 
     CRITICAL = "critical"
+    HIGH = "high"
     STANDARD = "standard"
     LOW = "low"
 
 
 # Valid tier names (including legacy aliases)
 VALID_TIERS: frozenset[str] = frozenset(
-    {"critical", "standard", "low", "tier-1", "tier-2", "tier-3"}
+    {"critical", "high", "standard", "low", "tier-1", "tier-2", "tier-3"}
 )
 
 # Canonical tier names
-TIER_NAMES: tuple[str, ...] = ("critical", "standard", "low")
+TIER_NAMES: tuple[str, ...] = ("critical", "high", "standard", "low")
 
 
 @dataclass(frozen=True)
@@ -39,7 +42,7 @@ class TierConfig:
     """Configuration for a service tier.
 
     Attributes:
-        name: Tier name (critical, standard, low)
+        name: Tier name (critical, high, standard, low)
         display_name: Human-readable name
         description: Description of the tier
         availability_target: Target availability percentage (e.g., 99.95)
@@ -69,6 +72,21 @@ TIER_CONFIGS: dict[str, TierConfig] = {
         latency_p99_ms=200,
         error_budget_warning_pct=20.0,
         error_budget_blocking_pct=10.0,
+        pagerduty_urgency="high",
+    ),
+    # 'high' was accepted by the manifest loaders with no row here, so
+    # get_tier_config('high') raised and generate's Backstage output fell back
+    # to standard (opensrm-ely6, Rob 2026-12-21: give it its own row).
+    "high": TierConfig(
+        name="high",
+        # No "Tier N" number: high sits between Tier 1 and Tier 2 and has no
+        # legacy tier-N alias.
+        display_name="High Priority",
+        description="Important services, stricter than standard but not business-critical",
+        availability_target=99.9,
+        latency_p99_ms=300,
+        error_budget_warning_pct=20.0,
+        error_budget_blocking_pct=5.0,
         pagerduty_urgency="high",
     ),
     "standard": TierConfig(
@@ -108,7 +126,7 @@ def normalize_tier(tier: str) -> str:
         tier: Tier name (may be alias like 'tier-1')
 
     Returns:
-        Canonical tier name ('critical', 'standard', or 'low')
+        Canonical tier name ('critical', 'high', 'standard', or 'low')
 
     Raises:
         ValueError: If tier name is invalid
