@@ -868,7 +868,7 @@ def _build_judgment_slo(
     target = _extract_judgment_target(judgment_type, target_data, label)
 
     # Measurement config
-    measurement = _parse_judgment_measurement(judgment_type, js_spec)
+    measurement = _parse_judgment_measurement(judgment_type, js_spec, label)
 
     # Breach actions
     breach_actions = _parse_breach_actions(js_spec.get("breach_actions", []))
@@ -927,8 +927,10 @@ def _extract_judgment_target(
 def _parse_judgment_measurement(
     judgment_type: str,
     spec: dict[str, Any],
+    label: str,
 ) -> JudgmentMeasurement:
-    """Parse measurement config from judgment SLO spec."""
+    """Parse measurement config from judgment SLO spec. *label* is the
+    item's location and name, for errors."""
     m_data = _mapping(spec.get("measurement", {}), "Judgment SLO measurement")
 
     measurement = JudgmentMeasurement(
@@ -965,14 +967,14 @@ def _parse_judgment_measurement(
     if judgment_type == "outcomes":
         if "outcome_signal" not in spec:
             raise OpenSRMV2ParseError(
-                "Judgment SLO of type outcomes requires outcome_signal "
-                "{source, window} (schema.json JudgmentSLOSpec)"
+                f"Judgment SLO {label}: outcomes requires outcome_signal "
+                f"{{source, window}} (schema.json JudgmentSLOSpec)"
             )
         signal = spec["outcome_signal"]
         try:
             check_outcome_signal(signal)
         except ValueError as exc:
-            raise OpenSRMV2ParseError(f"Judgment SLO outcomes: {exc}") from exc
+            raise OpenSRMV2ParseError(f"Judgment SLO {label}: {exc}") from exc
         measurement.outcome_signal = OutcomeSignal(
             source=signal["source"], window=signal["window"]
         )
