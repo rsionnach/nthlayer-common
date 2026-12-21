@@ -76,6 +76,7 @@ from nthlayer_common.manifest.thresholds import (
     SEGMENTS_METRICS,
     THRESHOLD_REQUIRED_FIELDS,
     THRESHOLD_TYPE_FIELDS,
+    check_outcome_signal,
     check_type_fields,
     normalise_bins,
     parse_bounds,
@@ -201,8 +202,10 @@ def parse_opensrm_v2(
     namespace = metadata.get("namespace", "default")
 
     # Owner → team extraction
+    annotations = _mapping(metadata.get("annotations", {}), "metadata.annotations")
+
     owner = spec.get("owner", {})
-    ownership = _parse_v2_owner(owner)
+    ownership = _parse_v2_owner(owner, annotations)
     if not ownership:
         raise OpenSRMV2ParseError("spec.owner is required in v2 manifests")
 
@@ -359,7 +362,7 @@ def parse_opensrm_v2(
         namespace=namespace,
         description=description,
         labels=labels,
-        annotations=metadata.get("annotations", {}),
+        annotations=annotations,
         slos=slos,
         judgment_thresholds=judgment_thresholds,
         dependencies=dependencies,
@@ -415,11 +418,39 @@ def parse_opensrm_v2_file(
 # =============================================================================
 
 
-def _parse_v2_owner(owner_data: dict[str, Any]) -> Ownership | None:
+# The annotations v2 keeps the v1 ownership pointers in, since spec.owner has
+# no field for them (AUTHORING.md §7.2, examples/migration/api-full-v2.yaml;
+# the keys v1's converter writes, manifest/opensrm_v1.py). opensrm-tko8.2.
+RUNBOOK_ANNOTATION = "opensrm.nthlayer.io/runbook"
+DOCUMENTATION_ANNOTATION = "opensrm.nthlayer.io/documentation"
+
+
+def _pointer_annotation(annotations: dict[str, Any], key: str) -> str | None:
+    """The URL annotation *key* holds, or None when it is absent or empty.
+
+    schema.json's StringMap makes every annotation value a string, so any
+    other value is refused rather than coerced. The empty string is a valid
+    value that points at nothing, so it reads as no pointer.
+    """
+    value = annotations.get(key)
+    if value is None and key not in annotations:
+        return None
+    if not isinstance(value, str):
+        raise OpenSRMV2ParseError(
+            f"metadata.annotations['{key}'] must be a string, not {shape(value)}"
+        )
+    return value or None
+
+
+def _parse_v2_owner(
+    owner_data: dict[str, Any], annotations: dict[str, Any]
+) -> Ownership | None:
     """Parse v2 spec.owner into Ownership.
 
     Backstage entity refs (group:namespace/name) are parsed to extract
-    the team name. Ref resolution failure is a parse error.
+    the team name. Ref resolution failure is a parse error. ``runbook`` and
+    ``documentation`` come from *annotations* (the manifest's
+    metadata.annotations), where v2 keeps them.
     """
     if not owner_data:
         return None
@@ -446,6 +477,8 @@ def _parse_v2_owner(owner_data: dict[str, Any]) -> Ownership | None:
         escalation=escalation,
         escalation_ref=escalation_ref,
         technical_contact_ref=technical_contact_ref,
+        runbook=_pointer_annotation(annotations, RUNBOOK_ANNOTATION),
+        documentation=_pointer_annotation(annotations, DOCUMENTATION_ANNOTATION),
     )
 
 
@@ -924,6 +957,24 @@ def _parse_judgment_measurement(
                 sampling_data.get("overall_rate", 0), "Judgment SLO sampling.overall_rate"
             ),
             stratified=stratified,
+        )
+
+    # outcome_signal (opensrm-ecna): the outcomes branch of schema.json's
+    # JudgmentSLOSpec requires it. Other types do not define it, and the
+    # schema leaves their objects open, so a stray one there is ignored.
+    if judgment_type == "outcomes":
+        if "outcome_signal" not in spec:
+            raise OpenSRMV2ParseError(
+                "Judgment SLO of type outcomes requires outcome_signal "
+                "{source, window} (schema.json JudgmentSLOSpec)"
+            )
+        signal = spec["outcome_signal"]
+        try:
+            check_outcome_signal(signal)
+        except ValueError as exc:
+            raise OpenSRMV2ParseError(f"Judgment SLO outcomes: {exc}") from exc
+        measurement.outcome_signal = OutcomeSignal(
+            source=signal["source"], window=signal["window"]
         )
 
     # No probe/segment_* parsing: only the stability and segments thresholds

@@ -68,6 +68,15 @@ spec:
 """)
 
 
+def _outcome_signal(judgment_type: str) -> str:
+    """The flow-mapping line schema.json requires on an outcomes judgment SLO
+    (opensrm-ecna), else nothing. The value is
+    spec/v2/examples/judgment-slos/04-outcomes.yaml's."""
+    if judgment_type != "outcomes":
+        return ""
+    return "\n      outcome_signal: {source: retrospective-analysis, window: 1h}"
+
+
 def _v2_judgment(judgment_type: str, target_block: str) -> dict:
     return yaml.safe_load(f"""
 apiVersion: opensrm.nthlayer.io/v2
@@ -77,7 +86,7 @@ spec:
   owner: {{group: 'group:default/t'}}
   service: {{name: svc, type: ai-gate}}
   judgment_slo:
-    - judgment_type: {judgment_type}
+    - judgment_type: {judgment_type}{_outcome_signal(judgment_type)}
       target: {{{target_block}}}
 """)
 
@@ -239,7 +248,7 @@ spec:
   owner: {{group: 'group:default/t'}}
   service: {{name: svc, type: ai-gate}}
   judgment_slo:
-    - judgment_type: {judgment_type}
+    - judgment_type: {judgment_type}{_outcome_signal(judgment_type)}
       target: {{{slo_target}}}
   contracts:
     - name: caller-contract
