@@ -374,15 +374,19 @@ class JudgmentMeasurement:
     sampling: SamplingConfig | None = None  # audit_sampling
     segment_dimension: str | None = None  # segments: dimension to slice on
     segment_values: list[str] = field(default_factory=list)
+    # outcomes only (opensrm-ecna): where outcomes come from and how long to
+    # wait for one. The v2 parser requires it on an outcomes judgment SLO.
+    outcome_signal: OutcomeSignal | None = None
 
 
 @dataclass(frozen=True)
 class OutcomeSignal:
     """Where a decision's outcome comes from, and how long to wait for it.
 
-    The ``outcome_signal`` of a segments threshold whose ``metric`` is
-    ``outcomes`` (CORE §5.5.1, opensrm-7zpz), with the meaning the outcomes
-    judgment SLO gives it. ``window`` is the outcome wait, a Duration string
+    The ``outcome_signal`` of an outcomes judgment SLO
+    (``JudgmentMeasurement.outcome_signal``, opensrm-ecna), and of a segments
+    threshold whose ``metric`` is ``outcomes`` (CORE §5.5.1, opensrm-7zpz),
+    which gives it the same meaning. ``window`` is the outcome wait, a Duration string
     kept as declared (``"0s"`` allowed); it is not the population window,
     which is ``ThresholdMeasurement.window``.
     """

@@ -37,10 +37,12 @@ that ends in it is a position whose check is missing.
 The second half pins that nothing which loaded before this contract stopped
 loading, and nothing that failed started to load:
 ``fixtures/load_shape_matrix/loaded_before.json`` lists the cells that
-loaded on the commit before the fix. Three later departures are listed
+loaded on the commit before the fix. Later departures are listed
 beside that test: v2 availability ratios (opensrm-f0co), judgment SLO
 ownership (opensrm-a742), and the embedded judgment SLO document refused
-since 6.0.0 (opensrm-wb6v), with the inline ai-gate added beside it.
+since 6.0.0 (opensrm-wb6v), with the inline ai-gate added beside it, and
+the pointer annotations and outcomes signal the v2 parser reads since
+opensrm-8i66.
 
 Cells are fed to the loader in place of what ``yaml.safe_load`` returns for
 the file (writing 40,000 YAML files takes minutes).
@@ -53,6 +55,7 @@ from __future__ import annotations
 import copy
 import json
 import math
+import re
 import shutil
 import warnings
 from pathlib import Path
@@ -997,6 +1000,47 @@ def _is_a_ratio(value: Any) -> bool:
     return 0 <= value <= 1
 
 
+# opensrm-8i66. Derived from schema.json, not from the parser:
+# ObjectMeta.annotations is a StringMap (an object of strings), and the
+# outcomes JudgmentSLOSpec branch requires outcome_signal {source: string,
+# window: Duration}. The parser reads the two pointer annotations
+# (opensrm-tko8.2) and the outcomes signal (opensrm-ecna) now, so a wrong
+# shape there is refused instead of passed through.
+_POINTER_ANNOTATIONS = ("opensrm.nthlayer.io/runbook", "opensrm.nthlayer.io/documentation")
+# schema.json Duration's own pattern, copied rather than imported, so the
+# expectation cannot share a bug with the parser's is_duration.
+_SCHEMA_DURATION = re.compile(r"^[0-9]+(ms|s|m|h|d|w)$")
+
+
+def _refused_since_8i66(loaded_before: set[str]) -> tuple[set[str], set[str]]:
+    """(cells that loaded before and are refused now, inline ai-gate cells
+    that loaded at 6.0.0 and are refused now), each from the schema rules."""
+    refused: set[str] = set()
+    for kind, value in WRONG_VALUES.items():
+        for cell in loaded_before:
+            position = cell.rsplit("=", 1)[0]
+            # srm/v1 annotations are a different parser, untouched (v1 is
+            # deprecated, opensrm CLAUDE.md).
+            if not cell.startswith("v2-") or not cell.endswith(f"={kind}"):
+                continue
+            if position.endswith(":metadata.annotations") and not isinstance(value, dict):
+                refused.add(cell)
+            if position.endswith(
+                tuple(f":metadata.annotations.{key}" for key in _POINTER_ANNOTATIONS)
+            ) and not isinstance(value, str):
+                refused.add(cell)
+    signal = "v2-ai-gate-inline:spec.judgment_slo.3.outcome_signal"
+    inline: set[str] = set()
+    for kind, value in WRONG_VALUES.items():
+        # No wrong value is a mapping holding both source and window.
+        inline.add(f"{signal}={kind}")
+        if not isinstance(value, str):
+            inline.add(f"{signal}.source={kind}")
+        if not (isinstance(value, str) and _SCHEMA_DURATION.match(value)):
+            inline.add(f"{signal}.window={kind}")
+    return refused, inline
+
+
 # The cells of V2_AI_GATE_INLINE that load (its loading path), counted once
 # from the parser at 6.0.0 so that a change in it shows.
 LOADS_SINCE_A742_INLINE = 839
@@ -1110,7 +1154,16 @@ def test_what_loaded_before_still_loads_and_nothing_else_does(work):
     loads_since_a742 = {
         cell_id for cell_id in loads_now if cell_id.startswith("v2-ai-gate-inline:")
     } - {inline_emptied} - loads_since_ely6_labels
-    assert len(loads_since_a742) == LOADS_SINCE_A742_INLINE
+    # opensrm-8i66: the pointer annotations and the outcomes signal.
+    refused_since_8i66, inline_refused_since_8i66 = _refused_since_8i66(loaded_before)
+    # Both halves are real: the annotations of two documents (v2-full and the
+    # migration example) and the inline outcomes signal's three positions.
+    assert len(refused_since_8i66) == 2 * 19 + 2 * 21
+    assert len(inline_refused_since_8i66) == 23 + 21 + 23
+    assert refused_since_8i66 <= loaded_before
+    assert not inline_refused_since_8i66 & loads_now
+    assert len(loads_since_a742 | inline_refused_since_8i66) == LOADS_SINCE_A742_INLINE
+    assert not loads_since_a742 & inline_refused_since_8i66
 
     # opensrm-ely6: an absent tier label loads as standard.
     assert loads_since_ely6_labels
@@ -1126,7 +1179,7 @@ def test_what_loaded_before_still_loads_and_nothing_else_does(work):
     assert len(loads_since_ely6_spec) == LOADS_SINCE_ELY6_UNTIERED
 
     assert sorted(loaded_before - loads_now) == sorted(
-        refused_since_f0co | refused_since_a742 | refused_since_wb6v
+        refused_since_f0co | refused_since_a742 | refused_since_wb6v | refused_since_8i66
     )
     assert sorted(loads_now - loaded_before) == sorted(
         loads_since_a742 | loads_since_ely6_labels | loads_since_ely6_spec
