@@ -4,6 +4,18 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [6.1.1](https://github.com/rsionnach/nthlayer-common/compare/v6.1.0...v6.1.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* ownership providers import what exists · opensrm-tyid ([3c30010](https://github.com/rsionnach/nthlayer-common/commit/3c30010af1644440cb1924c5d9c3d7da88a10f69))
+
+
+### Documentation
+
+* fold advisory notes into ownership providers · opensrm-tyid ([dc5f67e](https://github.com/rsionnach/nthlayer-common/commit/dc5f67e37389832bbf1c6ee80e79d25a17718147))
+
 ## [6.1.0](https://github.com/rsionnach/nthlayer-common/compare/v6.0.0...v6.1.0) (2026-12-21)
 
 
