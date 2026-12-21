@@ -4,6 +4,23 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [6.1.0](https://github.com/rsionnach/nthlayer-common/compare/v6.0.0...v6.1.0) (2026-12-21)
+
+
+### Features
+
+* give the high tier its own config row · opensrm-ely6 ([192f02b](https://github.com/rsionnach/nthlayer-common/commit/192f02ba391742fa49800647aedda539ebc4fdf9))
+
+
+### Bug Fixes
+
+* v2 loads with no tier label, refuses criticality · opensrm-ely6 ([b9f0502](https://github.com/rsionnach/nthlayer-common/commit/b9f05022c0e5ad5b8e63cac14c7257c66e2ef82d))
+
+
+### Documentation
+
+* fold advisory notes into tiers and the README · opensrm-ely6 ([d090e50](https://github.com/rsionnach/nthlayer-common/commit/d090e50e7adec60ebf68a6d103b8c305f2883147))
+
 ## [6.0.0](https://github.com/rsionnach/nthlayer-common/compare/v5.25.0...v6.0.0) (2026-12-20)
 
 
