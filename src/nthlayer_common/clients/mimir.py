@@ -82,8 +82,8 @@ def _rule_groups(rules_yaml: str) -> list[tuple[str, str]]:
     result: list[tuple[str, str]] = []
     seen: set[str] = set()
     for index, (group, node) in enumerate(zip(groups, group_nodes, strict=True)):
-        name = group.get("name") if isinstance(group, dict) else None
-        if not isinstance(name, str) or not name.strip():
+        name = _group_name(node)
+        if not name.strip():
             raise MimirRulerError(f"Rule group {index} has no name")
         if name in seen:
             raise MimirRulerError(f"Rule group name {name!r} appears more than once")
@@ -98,6 +98,23 @@ def _rule_groups(rules_yaml: str) -> list[tuple[str, str]]:
             raise MimirRulerError(f"Rule group {name!r} cannot be sent on its own")
         result.append((name, text))
     return result
+
+
+def _group_name(node: yaml.Node) -> str:
+    """A group's name as the ruler reads it: the scalar's text.
+
+    The ruler (Go, YAML 1.2) reads an unquoted ``name: 7`` into its string
+    field as "7", so a number is a name; a null, a missing key or a
+    non-scalar is no name (empty).
+    """
+    if not isinstance(node, yaml.MappingNode):
+        return ""
+    values = [value for key, value in node.value if key.value == "name"]
+    if not values or not isinstance(values[-1], yaml.ScalarNode):
+        return ""
+    if values[-1].tag == "tag:yaml.org,2002:null":
+        return ""
+    return values[-1].value
 
 
 def _node_text(source: str, node: yaml.Node) -> str:

@@ -120,6 +120,7 @@ async def test_push_posts_each_group_alone_to_mimirs_path(ruler: FakeRuler) -> N
     result = await _provider().push_rules("checkout", TWO_GROUP_FILE)
 
     assert result.success is True
+    assert result.status_code == 202
     assert result.groups_pushed == 2
     assert result.failed_groups == []
     assert [r.url.path for r in ruler.requests] == [
@@ -203,7 +204,12 @@ async def test_every_group_refused_raises(ruler: FakeRuler) -> None:
         pytest.param("groups:\n  - rules: []\n", id="unnamed-group"),
         pytest.param("groups:\n  - name: ''\n    rules: []\n", id="empty-name"),
         pytest.param("groups:\n  - name: '  '\n    rules: []\n", id="blank-name"),
-        pytest.param("groups:\n  - name: 7\n    rules: []\n", id="non-string-name"),
+        pytest.param("groups:\n  - name: ~\n    rules: []\n", id="null-name"),
+        pytest.param("groups:\n  - name: [a]\n    rules: []\n", id="list-name"),
+        pytest.param(
+            "groups:\n  - name: 7\n    rules: []\n  - name: '7'\n    rules: []\n",
+            id="duplicate-name-as-the-ruler-reads-it",
+        ),
         pytest.param("groups:\n  - just-a-string\n", id="group-not-a-mapping"),
         pytest.param(
             "groups:\n  - name: a\n    rules: []\n  - name: a\n    rules: []\n",
@@ -384,3 +390,42 @@ async def test_each_group_arrives_whole_from_other_file_layouts(
     assert result.groups_pushed == 2
     expected = yaml.safe_load(rules_file.lstrip("﻿"))["groups"]
     assert [yaml.safe_load(r.content) for r in ruler.requests] == expected
+
+
+async def test_numeric_group_name_is_a_name_as_the_ruler_reads_it(ruler: FakeRuler) -> None:
+    """Go's YAML reads `name: 7` into the group's string name as "7"."""
+    result = await _provider().push_rules("checkout", "groups:\n  - name: 7\n    rules: []\n")
+
+    assert result.groups_pushed == 1
+    assert _plain_scalars(ruler.requests[0].content.decode())["name"] == "7"
+
+
+async def test_namespace_with_a_slash_stays_one_path_segment(ruler: FakeRuler) -> None:
+    provider = _provider()
+    await provider.push_rules("team/checkout", TWO_GROUP_FILE)
+    assert await provider.delete_rules("team/checkout") is True
+
+    assert [r.url.raw_path.decode() for r in ruler.requests] == [
+        "/prometheus/config/v1/rules/team%2Fcheckout",
+        "/prometheus/config/v1/rules/team%2Fcheckout",
+        "/prometheus/config/v1/rules/team%2Fcheckout",
+    ]
+    assert ruler.store == {}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [pytest.param("", id="empty"), pytest.param("- a\n- b\n", id="list")],
+)
+async def test_yaml_listing_that_is_not_a_mapping_reads_as_empty(
+    monkeypatch: pytest.MonkeyPatch, body: str
+) -> None:
+    real_client = httpx.AsyncClient
+    transport = httpx.MockTransport(
+        lambda r: httpx.Response(200, text=body, headers={"Content-Type": "application/yaml"})
+    )
+    monkeypatch.setattr(
+        base_module.httpx, "AsyncClient", lambda **kw: real_client(transport=transport, **kw)
+    )
+
+    assert await _provider().list_rules() == {}
