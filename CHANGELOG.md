@@ -4,6 +4,18 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [6.2.0](https://github.com/rsionnach/nthlayer-common/compare/v6.1.1...v6.2.0) (2026-12-21)
+
+
+### Features
+
+* v2 parser keeps runbook, docs, outcome_signal (opensrm-8i66) ([0f9c392](https://github.com/rsionnach/nthlayer-common/commit/0f9c392d79f2de56b46074ca6a74f033b26edecd))
+
+
+### Bug Fixes
+
+* name the judgment SLO in outcome_signal errors (opensrm-ecna) ([f763431](https://github.com/rsionnach/nthlayer-common/commit/f763431ade29dab777f5418652351d3f0ea8e5ae))
+
 ## [6.1.1](https://github.com/rsionnach/nthlayer-common/compare/v6.1.0...v6.1.1) (2026-12-21)
 
 
