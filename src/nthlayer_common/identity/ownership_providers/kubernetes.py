@@ -13,23 +13,15 @@ from nthlayer_common.identity.ownership import OwnershipSignal, OwnershipSource
 from nthlayer_common.identity.ownership_providers.base import (
     BaseOwnershipProvider,
     OwnershipProviderHealth,
+    OwnershipProviderNotConfigured,
 )
 
-# Labels to check for ownership (in priority order)
-OWNER_LABELS = [
-    "owner",
-    "team",
-    "app.kubernetes.io/managed-by",
-    "app.kubernetes.io/part-of",
-]
-
-# Annotations to check
-OWNER_ANNOTATIONS = [
-    "owner",
-    "team",
-    "nthlayer.io/owner",
-    "nthlayer.io/team",
-]
+# Attributes to read an owner from, in priority order. The dependency
+# provider has already searched the Service's labels, then its annotations,
+# under the bare, app.kubernetes.io/ and nthlayer_generate.io/ prefixes, and
+# returns each key flat (KubernetesDepProvider.get_service_attributes in
+# nthlayer-generate and nthlayer-workers) [opensrm-tyid].
+OWNER_ATTRIBUTES = ("owner", "team")
 
 
 @dataclass
@@ -41,12 +33,17 @@ class KubernetesOwnershipProvider(BaseOwnershipProvider):
 
     Attributes:
         namespace: Kubernetes namespace to search (None = all)
+        dep_provider: The Kubernetes dependency provider get_owner reads,
+            built by the caller (required to resolve)
     """
 
     namespace: str | None = None
 
-    # Internal provider instance (KubernetesDepProvider, typed as Any to avoid import)
-    _provider: Any = field(default=None, repr=False)
+    # What get_owner reads: an object with async get_service_attributes() and
+    # health_check(), such as nthlayer-generate's or nthlayer-workers'
+    # KubernetesDepProvider. Those live in the consumers, which nthlayer-common cannot
+    # import, so the caller passes one in [opensrm-tyid].
+    dep_provider: Any = field(default=None, repr=False)
 
     @property
     def name(self) -> str:
@@ -61,14 +58,13 @@ class KubernetesOwnershipProvider(BaseOwnershipProvider):
         return 0.75
 
     def _get_provider(self) -> Any:
-        """Lazy-load the Kubernetes dependency provider."""
-        if self._provider is None:
-            from nthlayer.dependencies.providers.kubernetes import KubernetesDepProvider
-
-            self._provider = KubernetesDepProvider(
-                namespace=self.namespace,
+        """The injected dependency provider; refuses when there is none."""
+        if self.dep_provider is None:
+            raise OwnershipProviderNotConfigured(
+                "KubernetesOwnershipProvider has no dep_provider: pass the KubernetesDepProvider "
+                "to query as dep_provider="
             )
-        return self._provider
+        return self.dep_provider
 
     async def get_owner(self, service: str) -> OwnershipSignal | None:
         """Get ownership from Kubernetes resource labels."""
@@ -81,35 +77,16 @@ class KubernetesOwnershipProvider(BaseOwnershipProvider):
             if not attrs:
                 return None
 
-            labels = attrs.get("labels", {})
-            annotations = attrs.get("annotations", {})
-
-            # Check labels first
-            for label_key in OWNER_LABELS:
-                if label_key in labels:
-                    owner = labels[label_key]
+            for key in OWNER_ATTRIBUTES:
+                owner = attrs.get(key)
+                if owner:
                     return OwnershipSignal(
                         source=self.source,
                         owner=owner,
                         confidence=self.default_confidence,
                         owner_type="team",
                         metadata={
-                            "label": f"{label_key}={owner}",
-                            "namespace": attrs.get("namespace", "default"),
-                        },
-                    )
-
-            # Check annotations
-            for annotation_key in OWNER_ANNOTATIONS:
-                if annotation_key in annotations:
-                    owner = annotations[annotation_key]
-                    return OwnershipSignal(
-                        source=self.source,
-                        owner=owner,
-                        confidence=self.default_confidence * 0.9,  # Slightly lower for annotations
-                        owner_type="team",
-                        metadata={
-                            "annotation": f"{annotation_key}={owner}",
+                            "attribute": f"{key}={owner}",
                             "namespace": attrs.get("namespace", "default"),
                         },
                     )
@@ -122,4 +99,8 @@ class KubernetesOwnershipProvider(BaseOwnershipProvider):
 
     async def health_check(self) -> OwnershipProviderHealth:
         """Check Kubernetes API connectivity."""
-        return await self._delegate_health_check(self._get_provider())
+        try:
+            provider = self._get_provider()
+        except OwnershipProviderNotConfigured as e:
+            return OwnershipProviderHealth(healthy=False, message=str(e))
+        return await self._delegate_health_check(provider)

@@ -50,7 +50,7 @@ class PagerDutyOwnershipProvider(BaseOwnershipProvider):
     def _get_provider(self) -> Any:
         """Lazy-load the PagerDuty provider."""
         if self._provider is None:
-            from nthlayer.providers.pagerduty import PagerDutyProvider
+            from nthlayer_common.providers.pagerduty import PagerDutyProvider
 
             kwargs: dict[str, Any] = {"api_token": self.api_token}
             if self.base_url:
