@@ -486,6 +486,12 @@ def test_v2_parser_handles_each_judgment_slo_type(
             ],
         },
     }
+    if judgment_type == "outcomes":
+        # schema.json requires it on outcomes (opensrm-ecna); the value is
+        # spec/v2/examples/judgment-slos/04-outcomes.yaml's.
+        data["spec"]["judgment_slo"][0]["outcome_signal"] = {
+            "source": "retrospective-analysis", "window": "1h"
+        }
     manifest = parse_opensrm_v2(data)
     judgment_slos = manifest.get_judgment_slos()
     assert len(judgment_slos) == 1

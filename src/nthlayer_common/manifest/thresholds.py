@@ -360,21 +360,35 @@ def _check_segments(entry: dict[str, Any]) -> None:
     if "confidence_threshold" in measurement:
         _ratio("measurement.confidence_threshold", measurement["confidence_threshold"], "field")
     if "outcome_signal" in entry:
-        signal = entry["outcome_signal"]
-        for key in ("source", "window"):
-            if key not in signal:
-                raise ValueError(f"'outcome_signal' requires '{key}' (OPENSRM-CORE-v2 §5.5.1)")
-        if not isinstance(signal["source"], str):
-            raise ValueError(
-                f"'outcome_signal.source' must be a string, got {signal['source']!r}"
-            )
-        # Unlike the population window, the outcome wait may be zero (as on
-        # the outcomes judgment SLO, whose Duration it shares).
-        if not is_duration(signal["window"]):
-            raise ValueError(
-                f"'outcome_signal.window' must be a duration such as '1h', got "
-                f"{signal['window']!r}"
-            )
+        check_outcome_signal(entry["outcome_signal"])
+
+
+def check_outcome_signal(signal: Any) -> None:
+    """Raise ValueError unless *signal* is a valid ``outcome_signal``.
+
+    One rule for both places the schema declares it: a segments threshold
+    whose metric is ``outcomes`` (CORE §5.5.1) and the outcomes judgment SLO
+    (schema.json JudgmentSLOSpec, opensrm-ecna). A mapping with ``source``, a
+    string, and ``window``, a Duration. Other keys are not checked here: the
+    threshold entry's closure refuses them, the judgment SLO's open object
+    admits them.
+    """
+    if not isinstance(signal, dict):
+        raise ValueError(f"'outcome_signal' must be a mapping, got {signal!r}")
+    for key in ("source", "window"):
+        if key not in signal:
+            raise ValueError(f"'outcome_signal' requires '{key}' (OPENSRM-CORE-v2 §5.5.1)")
+    if not isinstance(signal["source"], str):
+        raise ValueError(
+            f"'outcome_signal.source' must be a string, got {signal['source']!r}"
+        )
+    # Unlike the population window, the outcome wait may be zero (as on
+    # the outcomes judgment SLO, whose Duration it shares).
+    if not is_duration(signal["window"]):
+        raise ValueError(
+            f"'outcome_signal.window' must be a duration such as '1h', got "
+            f"{signal['window']!r}"
+        )
 
 
 def check_type_fields(threshold_type: str, entry: dict[str, Any]) -> None:
