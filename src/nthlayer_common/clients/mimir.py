@@ -72,7 +72,12 @@ def _rule_groups(rules_yaml: str) -> list[tuple[str, str]]:
     # The loaded document is a mapping with a list under 'groups', so the
     # composed one is too, with one node per group in the same order (the
     # last 'groups' key, the one the loader kept).
-    group_nodes = [value for key, value in root.value if key.value == "groups"][-1].value
+    groups_nodes = [value for key, value in root.value if key.value == "groups"]
+    if not groups_nodes:
+        # 'groups' came from a merge key (<<: *anchor), so no group's text
+        # stands on its own in the file.
+        raise MimirRulerError("Rule groups cannot be sent on their own ('groups' is merged in)")
+    group_nodes = groups_nodes[-1].value
 
     result: list[tuple[str, str]] = []
     seen: set[str] = set()

@@ -349,3 +349,38 @@ async def test_malformed_yaml_listing_is_a_ruler_error(monkeypatch: pytest.Monke
     with pytest.raises(MimirRulerError):
         await _provider().list_rules()
     assert await _provider().health_check() is False
+
+
+async def test_groups_merged_in_from_an_anchor_is_refused_before_any_request(
+    ruler: FakeRuler,
+) -> None:
+    rules_file = "base: &b\n  groups:\n    - name: a\n      rules: []\n<<: *b\n"
+
+    with pytest.raises(MimirRulerError):
+        await _provider().push_rules("checkout", rules_file)
+
+    assert ruler.requests == []
+
+
+@pytest.mark.parametrize(
+    "rules_file",
+    [
+        pytest.param(
+            "﻿groups:\r\n  - name: a\r\n    rules:\r\n      - alert: X\r\n        expr: up == 0\r\n"
+            "  - name: b\r\n    rules: []\r\n",
+            id="bom-and-crlf",
+        ),
+        pytest.param(
+            "---\ngroups: [\n  {name: a,\n   rules: [{alert: X, expr: up == 0}]},\n  {name: b, rules: []}\n]\n...\n",
+            id="multi-line-flow-with-document-markers",
+        ),
+    ],
+)
+async def test_each_group_arrives_whole_from_other_file_layouts(
+    ruler: FakeRuler, rules_file: str
+) -> None:
+    result = await _provider().push_rules("checkout", rules_file)
+
+    assert result.groups_pushed == 2
+    expected = yaml.safe_load(rules_file.lstrip("﻿"))["groups"]
+    assert [yaml.safe_load(r.content) for r in ruler.requests] == expected
