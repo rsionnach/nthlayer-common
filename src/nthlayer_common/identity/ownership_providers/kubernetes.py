@@ -6,6 +6,7 @@ Extracts ownership from Kubernetes resource labels and annotations.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -24,6 +25,9 @@ from nthlayer_common.identity.ownership_providers.base import (
 OWNER_ATTRIBUTES = ("owner", "team")
 
 
+logger = logging.getLogger(__name__)
+
+
 @dataclass
 class KubernetesOwnershipProvider(BaseOwnershipProvider):
     """
@@ -34,7 +38,8 @@ class KubernetesOwnershipProvider(BaseOwnershipProvider):
     Attributes:
         namespace: Kubernetes namespace to search (None = all)
         dep_provider: The Kubernetes dependency provider get_owner reads,
-            built by the caller (required to resolve)
+            built by the caller (required to resolve). namespace describes
+            it; this class does not read it, the dependency provider does.
     """
 
     namespace: str | None = None
@@ -93,8 +98,10 @@ class KubernetesOwnershipProvider(BaseOwnershipProvider):
 
             return None
 
-        except Exception:
-            # Provider errors are handled gracefully
+        except Exception as e:
+            # One provider's failure must not stop resolution, but it is
+            # reported: a silent None is what hid this provider [opensrm-tyid].
+            logger.warning("kubernetes ownership lookup failed for %s: %r", service, e)
             return None
 
     async def health_check(self) -> OwnershipProviderHealth:

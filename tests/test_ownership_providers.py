@@ -75,12 +75,16 @@ class _FakePagerDutyClient:
 
     def __init__(self, token: str, default_from: str | None = None) -> None:
         self.routes: dict[str, dict[str, Any]] = {}
+        self.status = 200
         self.requests: list[tuple[str, dict[str, Any]]] = []
 
     def get(self, path: str, **kwargs: Any) -> httpx.Response:
         self.requests.append((path, kwargs.get("params") or {}))
         body = self.routes.get(path)
         request = httpx.Request("GET", f"https://api.pagerduty.com{path}")
+        if self.status != 200:
+            error = {"error": {"message": "Unauthorized", "code": 2006}}
+            return httpx.Response(self.status, json=error, request=request)
         if body is None:
             return httpx.Response(404, json={"error": {"message": "Not Found"}}, request=request)
         return httpx.Response(200, json=body, request=request)
@@ -270,3 +274,64 @@ async def test_resolver_logs_a_failing_provider_and_keeps_the_others(caplog):
     name, service, error = failures[0].args
     assert (name, service) == ("backstage", "checkout-api")
     assert isinstance(error, OwnershipProviderNotConfigured)
+
+
+# --- a failing lookup is reported, not dropped -------------------------------
+
+
+def _warnings(caplog, logger_name: str) -> list[logging.LogRecord]:
+    return [r for r in caplog.records if r.name == logger_name and r.levelno == logging.WARNING]
+
+
+@pytest.mark.asyncio
+async def test_pagerduty_401_resolves_nothing_and_logs_why(pd_client, caplog):
+    # A wrong token: PagerDuty answers 401 to every call (REST API v2 errors).
+    pd_client.routes.pop("/services")
+    pd_client.status = 401
+
+    with caplog.at_level(logging.WARNING):
+        signal = await PagerDutyOwnershipProvider(api_token="wrong").get_owner("checkout-api")
+
+    assert signal is None
+    [failure] = _warnings(caplog, "nthlayer_common.identity.ownership_providers.pagerduty")
+    assert failure.args[0] == "checkout-api"
+    assert isinstance(failure.args[1], pd_module.PagerDutyProviderError)
+
+
+class _SyncDepProvider:
+    """A wiring mistake: get_service_attributes is not a coroutine."""
+
+    def get_service_attributes(self, service: str) -> dict[str, Any]:
+        return _backstage_attributes("group:default/payments")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("provider", "logger_name"),
+    [
+        (
+            BackstageOwnershipProvider(url="https://backstage.example", dep_provider=_SyncDepProvider()),
+            "nthlayer_common.identity.ownership_providers.backstage",
+        ),
+        (
+            KubernetesOwnershipProvider(dep_provider=_SyncDepProvider),  # the class, not an instance
+            "nthlayer_common.identity.ownership_providers.kubernetes",
+        ),
+    ],
+    ids=["backstage-sync-method", "kubernetes-class-not-instance"],
+)
+async def test_a_malformed_dep_provider_resolves_nothing_and_logs_why(provider, logger_name, caplog):
+    with caplog.at_level(logging.WARNING):
+        assert await provider.get_owner("checkout-api") is None
+
+    [failure] = _warnings(caplog, logger_name)
+    assert failure.args[0] == "checkout-api"
+    assert isinstance(failure.args[1], TypeError)
+
+
+@pytest.mark.asyncio
+async def test_kubernetes_empty_owner_falls_back_to_team():
+    dep = _FakeDepProvider({"checkout-api": {"owner": "", "team": "core", "namespace": "shop"}})
+    signal = await KubernetesOwnershipProvider(dep_provider=dep).get_owner("checkout-api")
+    assert signal is not None
+    assert signal.metadata["attribute"] == "team=core"

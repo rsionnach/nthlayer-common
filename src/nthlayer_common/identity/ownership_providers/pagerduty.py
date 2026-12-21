@@ -6,6 +6,7 @@ Extracts ownership from PagerDuty service → escalation policy → team chain.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -14,6 +15,8 @@ from nthlayer_common.identity.ownership_providers.base import (
     BaseOwnershipProvider,
     OwnershipProviderHealth,
 )
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -85,7 +88,10 @@ class PagerDutyOwnershipProvider(BaseOwnershipProvider):
 
             return None
 
-        except Exception:
+        except Exception as e:
+            # One provider's failure must not stop resolution, but it is
+            # reported: a silent None is what hid this provider [opensrm-tyid].
+            logger.warning("pagerduty service lookup failed for %s: %r", service_name, e)
             return None
 
     async def _get_escalation_policy_team(
@@ -120,7 +126,12 @@ class PagerDutyOwnershipProvider(BaseOwnershipProvider):
 
             return None, policy_name
 
-        except Exception:
+        except Exception as e:
+            # One provider's failure must not stop resolution, but it is
+            # reported: a silent None is what hid this provider [opensrm-tyid].
+            logger.warning(
+                "pagerduty escalation policy lookup failed for %s: %r", escalation_policy_id, e
+            )
             return None, None
 
     async def get_owner(self, service: str) -> OwnershipSignal | None:

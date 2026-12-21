@@ -6,6 +6,7 @@ Extracts ownership from Backstage catalog entity owner field.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -15,6 +16,8 @@ from nthlayer_common.identity.ownership_providers.base import (
     OwnershipProviderHealth,
     OwnershipProviderNotConfigured,
 )
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -29,7 +32,9 @@ class BackstageOwnershipProvider(BaseOwnershipProvider):
         token: Bearer token for authentication (optional)
         namespace: Filter by namespace (optional)
         dep_provider: The Backstage dependency provider get_owner reads,
-            built by the caller for the same catalog (required to resolve)
+            built by the caller for the same catalog (required to resolve).
+            url, token and namespace describe that catalog; this class does
+            not read them, the dependency provider does.
     """
 
     url: str
@@ -99,8 +104,10 @@ class BackstageOwnershipProvider(BaseOwnershipProvider):
                 },
             )
 
-        except Exception:
-            # Provider errors are handled gracefully
+        except Exception as e:
+            # One provider's failure must not stop resolution, but it is
+            # reported: a silent None is what hid this provider [opensrm-tyid].
+            logger.warning("backstage ownership lookup failed for %s: %r", service, e)
             return None
 
     async def health_check(self) -> OwnershipProviderHealth:
