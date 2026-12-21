@@ -110,11 +110,15 @@ def _group_name(node: yaml.Node) -> str:
     if not isinstance(node, yaml.MappingNode):
         return ""
     values = [value for key, value in node.value if key.value == "name"]
-    if not values or not isinstance(values[-1], yaml.ScalarNode):
+    if len(values) > 1:
+        # YAML 1.2 requires unique keys, and the ruler's parser refuses a
+        # repeated one; PyYAML would silently keep the last.
+        raise MimirRulerError("A rule group repeats its 'name' key")
+    if not values or not isinstance(values[0], yaml.ScalarNode):
         return ""
-    if values[-1].tag == "tag:yaml.org,2002:null":
+    if values[0].tag == "tag:yaml.org,2002:null":
         return ""
-    return values[-1].value
+    return values[0].value
 
 
 def _node_text(source: str, node: yaml.Node) -> str:

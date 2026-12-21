@@ -205,6 +205,7 @@ async def test_every_group_refused_raises(ruler: FakeRuler) -> None:
         pytest.param("groups:\n  - name: ''\n    rules: []\n", id="empty-name"),
         pytest.param("groups:\n  - name: '  '\n    rules: []\n", id="blank-name"),
         pytest.param("groups:\n  - name: ~\n    rules: []\n", id="null-name"),
+        pytest.param("groups:\n  - name: a\n    name: b\n    rules: []\n", id="repeated-name-key"),
         pytest.param("groups:\n  - name: [a]\n    rules: []\n", id="list-name"),
         pytest.param(
             "groups:\n  - name: 7\n    rules: []\n  - name: '7'\n    rules: []\n",
