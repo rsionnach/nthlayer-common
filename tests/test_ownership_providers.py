@@ -23,7 +23,8 @@ import logging
 from pathlib import Path
 from typing import Any
 
-import httpx
+import httpx2
+import pagerduty
 import pytest
 
 import nthlayer_common
@@ -71,23 +72,30 @@ def test_no_module_imports_the_pre_split_nthlayer_namespace():
 
 
 class _FakePagerDutyClient:
-    """Stands in for python-pagerduty's RestApiV2Client: GET only."""
+    """Stands in for python-pagerduty's RestApiV2Client: GET only.
+
+    Behaves as python-pagerduty 7 does: responses are httpx2 objects, a 401
+    raises pagerduty.HttpError inside the client, and any other status is
+    returned for the caller to check.
+    """
 
     def __init__(self, token: str, default_from: str | None = None) -> None:
         self.routes: dict[str, dict[str, Any]] = {}
         self.status = 200
         self.requests: list[tuple[str, dict[str, Any]]] = []
 
-    def get(self, path: str, **kwargs: Any) -> httpx.Response:
+    def get(self, path: str, **kwargs: Any) -> httpx2.Response:
         self.requests.append((path, kwargs.get("params") or {}))
         body = self.routes.get(path)
-        request = httpx.Request("GET", f"https://api.pagerduty.com{path}")
-        if self.status != 200:
+        request = httpx2.Request("GET", f"https://api.pagerduty.com{path}")
+        if self.status == 401:
             error = {"error": {"message": "Unauthorized", "code": 2006}}
-            return httpx.Response(self.status, json=error, request=request)
+            response = httpx2.Response(401, json=error, request=request)
+            raise pagerduty.HttpError("Received 401 Unauthorized response", response)
         if body is None:
-            return httpx.Response(404, json={"error": {"message": "Not Found"}}, request=request)
-        return httpx.Response(200, json=body, request=request)
+            error = {"error": {"message": "Not Found", "code": 2100}}
+            return httpx2.Response(404, json=error, request=request)
+        return httpx2.Response(200, json=body, request=request)
 
     def close(self) -> None:
         pass
@@ -223,6 +231,9 @@ async def test_kubernetes_reads_the_flat_attributes_its_provider_returns(attribu
     assert signal is not None
     assert (signal.owner, signal.metadata["attribute"]) == expected
     assert signal.metadata["namespace"] == "shop"
+    # Labels and annotations arrive flattened, so both score the provider's
+    # default; the old 0.9x annotation discount has nothing to apply to.
+    assert signal.confidence == 0.75
 
 
 @pytest.mark.asyncio
@@ -335,3 +346,20 @@ async def test_kubernetes_empty_owner_falls_back_to_team():
     signal = await KubernetesOwnershipProvider(dep_provider=dep).get_owner("checkout-api")
     assert signal is not None
     assert signal.metadata["attribute"] == "team=core"
+
+
+@pytest.mark.asyncio
+async def test_pagerduty_escalation_policy_failure_falls_back_and_logs_why(pd_client, caplog):
+    # The service is found but its escalation policy is not (404): the owner
+    # falls back to the policy summary on the service, and the failed lookup
+    # is reported.
+    pd_client.routes.pop("/escalation_policies/PPOL456")
+
+    with caplog.at_level(logging.WARNING):
+        signal = await PagerDutyOwnershipProvider(api_token="token").get_owner("checkout-api")
+
+    assert signal is not None
+    assert (signal.owner, signal.metadata["fallback"]) == ("Payments Escalation", True)
+    [failure] = _warnings(caplog, "nthlayer_common.identity.ownership_providers.pagerduty")
+    assert failure.args[0] == "PPOL456"
+    assert isinstance(failure.args[1], Exception)
