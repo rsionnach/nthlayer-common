@@ -97,7 +97,7 @@ Unified error hierarchy for the entire ecosystem:
 
 Single source of truth for service tier configuration:
 
-- **`Tier`** — CRITICAL, STANDARD, LOW (with legacy aliases tier-1/2/3)
+- **`Tier`** — CRITICAL, HIGH, STANDARD, LOW (legacy aliases tier-1/2/3 map to critical/standard/low; high has none)
 - **`TIER_CONFIGS`** — availability targets, latency thresholds, error budget warning/blocking percentages, PagerDuty urgency
 - **`normalize_tier()`**, **`get_tier_config()`**, **`get_slo_targets()`**
 

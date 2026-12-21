@@ -1005,10 +1005,11 @@ LOADS_SINCE_A742_INLINE = 839
 # refuses (AUTHORING.md 4.7), so the cells at that position are gone from the
 # matrix; the baseline's cells there are set aside, not compared.
 _POSITIONS_REMOVED_BY_ELY6 = frozenset({"v2-full:spec.dependencies.0.criticality"})
-# The cells that load since ely6 of the v2 documents that declare no tier
-# label (the five spec examples above, and template-extension, refused
-# unmutated for another reason, whose template's cells that drop that reason
-# now load), counted once from the parser at ely6 so that a change shows.
+# The cells that load since ely6 in the v2 documents with no tier label.
+# Those documents are the five spec examples above, plus template-extension:
+# it is still refused unmutated for another reason, but its template's cells
+# that remove that reason now load. Pinned once from the parser at ely6, so
+# that any change in the count shows.
 LOADS_SINCE_ELY6_UNTIERED = 382
 
 

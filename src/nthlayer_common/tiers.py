@@ -79,7 +79,9 @@ TIER_CONFIGS: dict[str, TierConfig] = {
     # to standard (opensrm-ely6, Rob 2026-12-21: give it its own row).
     "high": TierConfig(
         name="high",
-        display_name="High",
+        # No "Tier N" number: high sits between Tier 1 and Tier 2 and has no
+        # legacy tier-N alias.
+        display_name="High Priority",
         description="Important services, stricter than standard but not business-critical",
         availability_target=99.9,
         latency_p99_ms=300,
