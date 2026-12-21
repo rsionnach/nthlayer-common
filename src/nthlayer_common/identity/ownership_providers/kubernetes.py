@@ -18,10 +18,11 @@ from nthlayer_common.identity.ownership_providers.base import (
 )
 
 # Attributes to read an owner from, in priority order. The dependency
-# provider has already searched the Service's labels, then its annotations,
-# under the bare, app.kubernetes.io/ and nthlayer_generate.io/ prefixes, and
-# returns each key flat (KubernetesDepProvider.get_service_attributes in
-# nthlayer-generate and nthlayer-workers) [opensrm-tyid].
+# provider has already searched the Service's labels and annotations under
+# its own prefixes (bare and app.kubernetes.io/ in both consumers, plus
+# nthlayer_generate.io/ in nthlayer-generate and nthlayer.io/ in
+# nthlayer-workers) and returns each key flat
+# (KubernetesDepProvider.get_service_attributes) [opensrm-tyid].
 OWNER_ATTRIBUTES = ("owner", "team")
 
 
@@ -33,7 +34,8 @@ class KubernetesOwnershipProvider(BaseOwnershipProvider):
     """
     Ownership provider that queries Kubernetes resources.
 
-    Checks deployment/service labels for ownership information.
+    Reads the owner or team attribute the injected Kubernetes dependency
+    provider resolves from a Service's labels and annotations.
 
     Attributes:
         namespace: Kubernetes namespace to search (None = all)
@@ -72,11 +74,14 @@ class KubernetesOwnershipProvider(BaseOwnershipProvider):
         return self.dep_provider
 
     async def get_owner(self, service: str) -> OwnershipSignal | None:
-        """Get ownership from Kubernetes resource labels."""
+        """Get ownership from the Service's owner or team attribute."""
+        # Outside the try on purpose: a missing dep_provider is a wiring
+        # mistake, so it reaches the resolver's log as a typed error
+        # rather than reading as "no owner found" [opensrm-tyid].
         provider = self._get_provider()
 
         try:
-            # Use get_service_attributes to get labels/annotations
+            # Flat attributes, already resolved from labels and annotations
             attrs = await provider.get_service_attributes(service)
 
             if not attrs:

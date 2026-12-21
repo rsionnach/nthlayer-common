@@ -70,6 +70,9 @@ class BackstageOwnershipProvider(BaseOwnershipProvider):
 
     async def get_owner(self, service: str) -> OwnershipSignal | None:
         """Get ownership from Backstage catalog."""
+        # Outside the try on purpose: a missing dep_provider is a wiring
+        # mistake, so it reaches the resolver's log as a typed error
+        # rather than reading as "no owner found" [opensrm-tyid].
         provider = self._get_provider()
 
         try:
