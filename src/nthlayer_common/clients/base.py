@@ -133,7 +133,12 @@ class BaseHTTPClient:
                 if "yaml" in content_type:
                     # The Mimir/Cortex ruler lists rule groups as YAML
                     # (application/yaml) [opensrm-nn35].
-                    document = yaml.safe_load(response.text)
+                    try:
+                        document = yaml.safe_load(response.text)
+                    except yaml.YAMLError as exc:
+                        raise PermanentHTTPError(
+                            f"HTTP {response.status_code}: response is not valid YAML: {exc}"
+                        ) from exc
                     return document if isinstance(document, dict) else {}
                 # Other non-JSON success response (e.g. an upload acknowledgment)
                 return {}

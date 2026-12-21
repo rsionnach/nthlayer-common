@@ -5,6 +5,7 @@ circuit breaker), NOT a Provider protocol implementer.
 """
 from __future__ import annotations
 
+import textwrap
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import quote
@@ -48,29 +49,59 @@ class RulerPushResult:
     failed_groups: list[str] = field(default_factory=list)
 
 
-def _rule_groups(rules_yaml: str) -> list[dict[str, Any]]:
-    """The rule groups of a Prometheus rules file, checked before any request.
+def _rule_groups(rules_yaml: str) -> list[tuple[str, str]]:
+    """The (name, YAML text) of each group in a rules file, checked before any request.
 
     The ruler stores a group under its name, so a group without one is
     refused by the server ("rule group name must not be empty") and two
     groups with one name would overwrite each other.
+
+    Each group is sent as its own text from the file, not re-serialised:
+    PyYAML reads YAML 1.1, where an unquoted ``yes``, ``010`` or ``1:30``
+    is a bool or an int, while the ruler (Go, YAML 1.2) reads them as the
+    strings the author wrote.
     """
     try:
         document = yaml.safe_load(rules_yaml)
+        root = yaml.compose(rules_yaml)
     except yaml.YAMLError as e:
         raise MimirRulerError(f"Rules file is not valid YAML: {e}") from e
     groups = document.get("groups") if isinstance(document, dict) else None
     if not isinstance(groups, list) or not groups:
         raise MimirRulerError("Rules file has no rule groups (expected a non-empty 'groups' list)")
+    # The loaded document is a mapping with a list under 'groups', so the
+    # composed one is too, with one node per group in the same order (the
+    # last 'groups' key, the one the loader kept).
+    group_nodes = [value for key, value in root.value if key.value == "groups"][-1].value
+
+    result: list[tuple[str, str]] = []
     seen: set[str] = set()
-    for index, group in enumerate(groups):
+    for index, (group, node) in enumerate(zip(groups, group_nodes, strict=True)):
         name = group.get("name") if isinstance(group, dict) else None
         if not isinstance(name, str) or not name.strip():
             raise MimirRulerError(f"Rule group {index} has no name")
         if name in seen:
             raise MimirRulerError(f"Rule group name {name!r} appears more than once")
         seen.add(name)
-    return groups
+        text = _node_text(rules_yaml, node)
+        try:
+            extracted = yaml.safe_load(text)
+        except yaml.YAMLError:
+            extracted = None
+        if extracted != group:
+            # e.g. an alias to an anchor outside the group.
+            raise MimirRulerError(f"Rule group {name!r} cannot be sent on its own")
+        result.append((name, text))
+    return result
+
+
+def _node_text(source: str, node: yaml.Node) -> str:
+    """The source text of a node, as a document of its own."""
+    column = node.start_mark.column
+    # Blank out what precedes the node on its first line (the "- " of a
+    # sequence item), so every line keeps its indentation, then dedent.
+    text = " " * column + source[node.start_mark.index : node.end_mark.index]
+    return textwrap.dedent(text).strip("\n") + "\n"
 
 
 class MimirRulerProvider(BaseHTTPClient):
@@ -141,17 +172,17 @@ class MimirRulerProvider(BaseHTTPClient):
         path = self._namespace_path(namespace)
         pushed: list[str] = []
         failures: dict[str, str] = {}
-        for group in groups:
+        for name, text in groups:
             try:
                 await self._request(
                     "POST",
                     path,
-                    content=yaml.safe_dump(group, sort_keys=False),
+                    content=text,
                     headers={"Content-Type": "application/yaml"},
                 )
-                pushed.append(group["name"])
+                pushed.append(name)
             except (RetryableHTTPError, PermanentHTTPError) as e:
-                failures[group["name"]] = str(e)
+                failures[name] = str(e)
 
         if not pushed:
             detail = "; ".join(f"{name}: {error}" for name, error in failures.items())

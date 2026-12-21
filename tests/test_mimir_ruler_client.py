@@ -264,3 +264,88 @@ async def test_group_name_with_a_slash_stays_one_path_segment(ruler: FakeRuler) 
         "/prometheus/config/v1/rules/checkout/team%2Flatency"
     )
     assert ruler.store["checkout"] == {}
+
+
+def _plain_scalars(text: str) -> dict[str, str]:
+    """Each plain mapping value in a YAML text, as the source wrote it.
+
+    This is how a YAML 1.2 reader such as the ruler's sees an unquoted
+    scalar bound for a string field: the text, not a 1.1 bool or int.
+    """
+    found: dict[str, str] = {}
+
+    def walk(node: yaml.Node) -> None:
+        if isinstance(node, yaml.MappingNode):
+            for key, value in node.value:
+                if isinstance(value, yaml.ScalarNode):
+                    found[key.value] = value.value
+                walk(value)
+        elif isinstance(node, yaml.SequenceNode):
+            for item in node.value:
+                walk(item)
+
+    walk(yaml.compose(text))
+    return found
+
+
+async def test_group_is_sent_as_written_not_reread_as_yaml_1_1(ruler: FakeRuler) -> None:
+    """`yes`, `010` and `1:30` are strings to the ruler; YAML 1.1 reads them otherwise."""
+    rules_file = (
+        "groups:\n"
+        "  - name: checkout-paging\n"
+        "    rules:\n"
+        "      - alert: CheckoutDown\n"
+        "        expr: up == 0\n"
+        "        labels: {page: yes, code: 010, window: 1:30}\n"
+        "  # a comment between groups\n"
+        "  - name: checkout-other\n"
+        "    rules: []\n"
+    )
+
+    await _provider().push_rules("checkout", rules_file)
+
+    first = _plain_scalars(ruler.requests[0].content.decode())
+    assert (first["page"], first["code"], first["window"]) == ("yes", "010", "1:30")
+    assert [yaml.safe_load(r.content) for r in ruler.requests] == yaml.safe_load(rules_file)["groups"]
+
+
+async def test_group_that_cannot_stand_alone_is_refused_before_any_request(
+    ruler: FakeRuler,
+) -> None:
+    rules_file = (
+        "shared: &labels {team: checkout}\n"
+        "groups:\n"
+        "  - name: a\n"
+        "    rules:\n"
+        "      - alert: X\n"
+        "        expr: up == 0\n"
+        "        labels: *labels\n"
+    )
+
+    with pytest.raises(MimirRulerError):
+        await _provider().push_rules("checkout", rules_file)
+
+    assert ruler.requests == []
+
+
+async def test_repeated_groups_key_uses_the_one_the_loader_keeps(ruler: FakeRuler) -> None:
+    rules_file = "groups: [{name: old, rules: []}]\ngroups: [{name: a, rules: []}, {name: b, rules: []}]\n"
+
+    result = await _provider().push_rules("checkout", rules_file)
+
+    assert result.groups_pushed == 2
+    assert set(ruler.store["checkout"]) == {"a", "b"}
+
+
+async def test_malformed_yaml_listing_is_a_ruler_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    real_client = httpx.AsyncClient
+    transport = httpx.MockTransport(
+        lambda r: httpx.Response(200, text="checkout: [\n", headers={"Content-Type": "application/yaml"})
+    )
+    monkeypatch.setattr(
+        base_module.httpx, "AsyncClient", lambda **kw: real_client(transport=transport, **kw)
+    )
+
+    with pytest.raises(MimirRulerError):
+        await _provider().list_rules()
+    assert await _provider().health_check() is False
