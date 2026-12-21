@@ -6,6 +6,7 @@ Extracts ownership from Backstage catalog entity owner field.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -13,7 +14,10 @@ from nthlayer_common.identity.ownership import OwnershipSignal, OwnershipSource
 from nthlayer_common.identity.ownership_providers.base import (
     BaseOwnershipProvider,
     OwnershipProviderHealth,
+    OwnershipProviderNotConfigured,
 )
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -27,14 +31,21 @@ class BackstageOwnershipProvider(BaseOwnershipProvider):
         url: Backstage base URL
         token: Bearer token for authentication (optional)
         namespace: Filter by namespace (optional)
+        dep_provider: The Backstage dependency provider get_owner reads,
+            built by the caller for the same catalog (required to resolve).
+            url, token and namespace describe that catalog; this class does
+            not read them, the dependency provider does.
     """
 
     url: str
     token: str | None = None
     namespace: str | None = None
 
-    # Internal provider instance (BackstageDepProvider, typed as Any to avoid import)
-    _provider: Any = field(default=None, repr=False)
+    # What get_owner reads: an object with async get_service_attributes() and
+    # health_check(), such as nthlayer-generate's or nthlayer-workers'
+    # BackstageDepProvider. Those live in the consumers, which nthlayer-common cannot
+    # import, so the caller passes one in [opensrm-tyid].
+    dep_provider: Any = field(default=None, repr=False)
 
     @property
     def name(self) -> str:
@@ -49,19 +60,19 @@ class BackstageOwnershipProvider(BaseOwnershipProvider):
         return 0.90
 
     def _get_provider(self) -> Any:
-        """Lazy-load the Backstage dependency provider."""
-        if self._provider is None:
-            from nthlayer.dependencies.providers.backstage import BackstageDepProvider
-
-            self._provider = BackstageDepProvider(
-                url=self.url,
-                token=self.token,
-                namespace=self.namespace,
+        """The injected dependency provider; refuses when there is none."""
+        if self.dep_provider is None:
+            raise OwnershipProviderNotConfigured(
+                "BackstageOwnershipProvider has no dep_provider: pass the BackstageDepProvider "
+                "to query as dep_provider="
             )
-        return self._provider
+        return self.dep_provider
 
     async def get_owner(self, service: str) -> OwnershipSignal | None:
         """Get ownership from Backstage catalog."""
+        # Outside the try on purpose: a missing dep_provider is a wiring
+        # mistake, so it reaches the resolver's log as a typed error
+        # rather than reading as "no owner found" [opensrm-tyid].
         provider = self._get_provider()
 
         try:
@@ -96,10 +107,16 @@ class BackstageOwnershipProvider(BaseOwnershipProvider):
                 },
             )
 
-        except Exception:
-            # Provider errors are handled gracefully
+        except Exception as e:
+            # One provider's failure must not stop resolution, but it is
+            # reported: a silent None is what hid this provider [opensrm-tyid].
+            logger.warning("backstage ownership lookup failed for %s: %r", service, e)
             return None
 
     async def health_check(self) -> OwnershipProviderHealth:
         """Check Backstage API connectivity."""
-        return await self._delegate_health_check(self._get_provider())
+        try:
+            provider = self._get_provider()
+        except OwnershipProviderNotConfigured as e:
+            return OwnershipProviderHealth(healthy=False, message=str(e))
+        return await self._delegate_health_check(provider)

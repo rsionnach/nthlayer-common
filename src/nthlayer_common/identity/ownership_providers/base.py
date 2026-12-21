@@ -21,6 +21,16 @@ class OwnershipProviderHealth:
     latency_ms: float | None = None
 
 
+class OwnershipProviderNotConfigured(RuntimeError):
+    """An ownership provider was given nothing to query.
+
+    The Backstage and Kubernetes ownership providers read a dependency
+    provider that lives in a consumer (nthlayer-generate, nthlayer-workers),
+    which nthlayer-common cannot import; the caller passes one in as
+    ``dep_provider`` [opensrm-tyid].
+    """
+
+
 class BaseOwnershipProvider(ABC):
     """
     Abstract base class for ownership providers.

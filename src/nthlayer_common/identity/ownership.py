@@ -8,12 +8,15 @@ Kubernetes, CODEOWNERS, etc.) with confidence-weighted ranking.
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from nthlayer_common.identity.ownership_providers.base import BaseOwnershipProvider
+
+logger = logging.getLogger(__name__)
 
 
 class OwnershipSource(Enum):
@@ -171,10 +174,19 @@ class OwnershipResolver:
             tasks = [provider.get_owner(service) for provider in self.providers]
             results = await asyncio.gather(*tasks, return_exceptions=True)
 
-            for result in results:
+            for provider, result in zip(self.providers, results, strict=True):
                 if isinstance(result, OwnershipSignal):
                     signals.append(result)
-                # Silently ignore exceptions - providers may fail
+                elif isinstance(result, BaseException):
+                    # One provider failing must not stop the others, but it is
+                    # reported: a dropped exception hid three providers that
+                    # could not even import [opensrm-tyid].
+                    logger.warning(
+                        "ownership provider %s failed for %s: %r",
+                        provider.name,
+                        service,
+                        result,
+                    )
 
         # Build attribution
         attribution = OwnershipAttribution(

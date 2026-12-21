@@ -11,6 +11,7 @@ from nthlayer_common.identity.ownership_providers.backstage import (
 from nthlayer_common.identity.ownership_providers.base import (
     BaseOwnershipProvider,
     OwnershipProviderHealth,
+    OwnershipProviderNotConfigured,
 )
 from nthlayer_common.identity.ownership_providers.kubernetes import (
     KubernetesOwnershipProvider,
@@ -22,6 +23,7 @@ from nthlayer_common.identity.ownership_providers.pagerduty import (
 __all__ = [
     "BaseOwnershipProvider",
     "OwnershipProviderHealth",
+    "OwnershipProviderNotConfigured",
     "BackstageOwnershipProvider",
     "KubernetesOwnershipProvider",
     "PagerDutyOwnershipProvider",
