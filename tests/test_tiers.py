@@ -42,6 +42,14 @@ class TestTierConfigs:
         assert critical.latency_p99_ms <= high.latency_p99_ms <= standard.latency_p99_ms
         assert high.error_budget_blocking_pct is not None
         assert high.error_budget_blocking_pct < critical.error_budget_blocking_pct
+        # Warning thresholds are not ordered across tiers (low warns at 30),
+        # so high's is pinned to critical's and standard's shared value.
+        assert (
+            critical.error_budget_warning_pct
+            == high.error_budget_warning_pct
+            == standard.error_budget_warning_pct
+            == 20.0
+        )
         assert high.pagerduty_urgency == "high"
         assert Tier.HIGH == "high"
 

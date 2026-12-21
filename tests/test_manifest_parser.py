@@ -379,6 +379,12 @@ class TestV2Parser:
         with pytest.raises(ValueError, match="Invalid tier 'gold'"):
             parse_opensrm_v2(self._tierless({"tier": "gold"}))
 
+    # labels is the schema's StringMap: a non-string tier is a type error.
+    @pytest.mark.parametrize("tier", [0, False, 1, ["high"]])
+    def test_non_string_tier_label_is_refused(self, tier):
+        with pytest.raises(OpenSRMV2ParseError, match="tier must be a string"):
+            parse_opensrm_v2(self._tierless({"tier": tier}))
+
     def test_missing_service_type_raises(self):
         """Was ``test_type_inference_fails_without_signals`` pre-opensrm-ih0v.
 

@@ -215,10 +215,16 @@ def parse_opensrm_v2(
     # (opensrm-ely6, Rob 2026-12-21). A label that is present but not a tier
     # is still refused, by ReliabilityManifest's tier check.
     tier = labels.get("tier", DEFAULT_V2_TIER)
-    if not tier:
+    if tier is None or tier == "":
         raise OpenSRMV2ParseError(
             "metadata.labels.tier is empty. Set it to critical, high, standard or "
             "low, or leave it out for standard."
+        )
+    # labels is the schema's StringMap, so 0, false or 1 is a type error, not
+    # an empty or unknown tier.
+    if not isinstance(tier, str):
+        raise OpenSRMV2ParseError(
+            f"metadata.labels.tier must be a string, got {type(tier).__name__}."
         )
 
     # Service identity
