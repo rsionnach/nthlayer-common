@@ -151,11 +151,23 @@ class TestConvertShape:
         assert judgment_targets(direct) == {"reversal_rate": pytest.approx(98.5)}
         assert judgment_targets(migrated) == judgment_targets(direct)
 
-    def test_dependency_critical_flag_carried(self):
-        v2 = convert_v1_to_v2(_v1_classical())
+    def test_dependency_critical_flag_dropped_with_a_warning(self):
+        # v2 has no criticality (AUTHORING.md 4.7) and refuses the key
+        # (opensrm-ely6), so the v1 flag cannot be carried: it is dropped,
+        # named in a warning that points at fallback, and the output loads.
+        with pytest.warns(UserWarning, match=r"\['fraud-detect'\].*fallback") as caught:
+            v2 = convert_v1_to_v2(_v1_classical())
+        assert caught[0].filename == __file__
         deps = v2["spec"]["dependencies"]
-        assert deps[0]["service"] == "component:default/fraud-detect"
-        assert deps[0]["criticality"] == "critical"
+        assert deps[0] == {"service": "component:default/fraud-detect"}
+        assert parse_opensrm_v2(v2).dependencies[0].critical is False
+
+    def test_no_warning_without_a_critical_dependency(self, recwarn):
+        v1 = _v1_classical()
+        for dep in v1["spec"]["dependencies"]:
+            dep.pop("critical", None)
+        convert_v1_to_v2(v1)
+        assert not [w for w in recwarn if "critical" in str(w.message)]
 
     def test_non_v1_input_raises(self):
         with pytest.raises(ValueError, match="srm/v1"):

@@ -315,6 +315,19 @@ class TestV2Parser:
         assert d.slo.availability == 0.995
         assert d.slo.latency_p99 == "100ms"
         assert d.fallback.kind == "graceful_degradation"
+        # v2 has no criticality, so nothing marks a v2 dependency critical.
+        assert d.critical is False
+        assert d.criticality is None
+
+    # opensrm/spec/v2/AUTHORING.md 4.7: "There is no `critical:` flag in v2
+    # ... Express criticality through `fallback` instead." The schema's
+    # Dependency defines no criticality key. Every value, the four the v1
+    # enum knew included, is refused (opensrm-ely6, Rob 2026-12-21).
+    @pytest.mark.parametrize("value", ["critical", "high", "medium", "low", "bogus", None, True])
+    def test_dependency_criticality_key_is_refused(self, v2_manifest_data, value):
+        v2_manifest_data["spec"]["dependencies"][0]["criticality"] = value
+        with pytest.raises(OpenSRMV2ParseError, match="no 'criticality' key.*fallback"):
+            parse_opensrm_v2(v2_manifest_data)
 
     def test_missing_owner_raises(self):
         data = {
@@ -326,18 +339,45 @@ class TestV2Parser:
         with pytest.raises(OpenSRMV2ParseError, match="spec.owner"):
             parse_opensrm_v2(data)
 
-    def test_missing_tier_raises(self):
-        data = {
+    @staticmethod
+    def _tierless(labels=None, *, with_labels=True):
+        metadata = {"name": "svc"}
+        if with_labels:
+            metadata["labels"] = labels if labels is not None else {}
+        return {
             "apiVersion": "opensrm.nthlayer.io/v2",
             "kind": "ServiceManifest",
-            "metadata": {"name": "svc", "labels": {}},
+            "metadata": metadata,
             "spec": {
                 "owner": {"group": "group:default/team"},
                 "service": {"name": "svc", "type": "api"},
             },
         }
+
+    # The v2 schema's Metadata requires only name; labels is a StringMap with
+    # no required key (opensrm/spec/v2/schema.json). So a manifest with no
+    # tier label is schema-valid and loads as standard (opensrm-ely6).
+    @pytest.mark.parametrize(
+        ("labels", "with_labels"),
+        [(None, False), ({}, True), ({"domain": "commerce"}, True)],
+        ids=["no-labels", "empty-labels", "labels-without-tier"],
+    )
+    def test_absent_tier_label_loads_as_standard(self, labels, with_labels):
+        manifest = parse_opensrm_v2(self._tierless(labels, with_labels=with_labels))
+        assert manifest.tier == "standard"
+
+    def test_declared_tier_is_kept(self):
+        assert parse_opensrm_v2(self._tierless({"tier": "high"})).tier == "high"
+
+    @pytest.mark.parametrize("tier", ["", None], ids=["empty", "null"])
+    def test_empty_tier_label_is_refused(self, tier):
+        # A label that is present but empty is a mistake, not an omission.
         with pytest.raises(OpenSRMV2ParseError, match="metadata.labels.tier"):
-            parse_opensrm_v2(data)
+            parse_opensrm_v2(self._tierless({"tier": tier}))
+
+    def test_unknown_tier_label_is_refused(self):
+        with pytest.raises(ValueError, match="Invalid tier 'gold'"):
+            parse_opensrm_v2(self._tierless({"tier": "gold"}))
 
     def test_missing_service_type_raises(self):
         """Was ``test_type_inference_fails_without_signals`` pre-opensrm-ih0v.

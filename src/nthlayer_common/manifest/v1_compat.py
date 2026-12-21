@@ -184,8 +184,10 @@ def convert_v1_to_v2(v1_data: dict[str, Any]) -> dict[str, Any]:
         carrying the v1 ``indicator.query``. v1 percentage targets
         (e.g. ``99.9``) are normalised to OpenSLO ratio (``0.999``).
 
-    - ``spec.dependencies[*].name`` → ``service: "component:default/{name}"``
-      with the v1 ``critical: true`` flag carried as ``criticality: "critical"``.
+    - ``spec.dependencies[*].name`` → ``service: "component:default/{name}"``.
+      The v1 ``critical: true`` flag has no v2 equivalent (v2 refuses a
+      ``criticality`` key, opensrm-ely6), so it is dropped with a
+      ``UserWarning`` naming the dependencies: declare their ``fallback``.
 
     Raises:
         ValueError: if the input is not v1 (no ``apiVersion: srm/v1``).
@@ -297,6 +299,18 @@ def convert_v1_to_v2(v1_data: dict[str, Any]) -> dict[str, Any]:
     v1_deps = spec.get("dependencies") or []
     if v1_deps:
         v2_spec["dependencies"] = [_convert_v1_dependency(d) for d in v1_deps]
+        dropped = [d.get("name") for d in v1_deps if d.get("name") and d.get("critical")]
+        if dropped:
+            # Warned here, not in _convert_v1_dependency: a comprehension is
+            # its own frame on 3.11 and inlined on 3.12, so a stacklevel set
+            # inside it would name a different line on each.
+            warnings.warn(
+                f"v1 dependencies {dropped} are marked critical: true, which has "
+                f"no v2 equivalent and is dropped. Declare each one's 'fallback' "
+                f"(what happens when it fails) in the v2 manifest.",
+                UserWarning,
+                stacklevel=2,
+            )
 
     return {
         "apiVersion": "opensrm.nthlayer.io/v2",
@@ -464,6 +478,4 @@ def _convert_v1_dependency(v1_dep: dict[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {
         "service": f"component:default/{dep_name}",
     }
-    if v1_dep.get("critical"):
-        out["criticality"] = "critical"
     return out
