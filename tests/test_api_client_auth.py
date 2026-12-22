@@ -255,6 +255,8 @@ async def test_whoami_returns_the_principal_core_authenticated(route) -> None:
     "body",
     [
         pytest.param({"principal": "a", "roles": ["reader"]}, id="missing-auth"),
+        pytest.param({"roles": ["reader"], "auth": "token", "user": "a"}, id="missing-principal"),
+        pytest.param({"principal": "a", "auth": "token", "role": "reader"}, id="missing-roles"),
         pytest.param({"principal": "", "roles": ["reader"], "auth": "token"}, id="empty-principal"),
         pytest.param({"principal": 7, "roles": ["reader"], "auth": "token"}, id="principal-not-str"),
         pytest.param({"principal": "a", "roles": "reader", "auth": "token"}, id="roles-not-list"),
