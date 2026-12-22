@@ -4,6 +4,19 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [6.3.0](https://github.com/rsionnach/nthlayer-common/compare/v6.2.1...v6.3.0) (2026-12-22)
+
+
+### Features
+
+* CoreAPIClient sends a bearer token from NTHLAYER_CORE_TOKEN, types 401/403, and adds whoami() (opensrm-rbwy) ([214f32b](https://github.com/rsionnach/nthlayer-common/commit/214f32b4e0d6ba3faf9434eeb570055d40b8f455))
+
+
+### Bug Fixes
+
+* demo ownership writes the Kubernetes attribute key (opensrm-cz2u) ([214f32b](https://github.com/rsionnach/nthlayer-common/commit/214f32b4e0d6ba3faf9434eeb570055d40b8f455))
+* PagerDutyProvider wraps python-pagerduty's own HTTP errors (opensrm-gqx0) ([214f32b](https://github.com/rsionnach/nthlayer-common/commit/214f32b4e0d6ba3faf9434eeb570055d40b8f455))
+
 ## [6.2.1](https://github.com/rsionnach/nthlayer-common/compare/v6.2.0...v6.2.1) (2026-12-22)
 
 
