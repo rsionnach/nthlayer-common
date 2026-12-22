@@ -92,10 +92,14 @@ async def test_health_check_reports_an_httpx2_error_as_unreachable() -> None:
     assert health.status == "unreachable"
 
 
-def test_error_base_is_the_library_python_pagerduty_uses() -> None:
-    library = pd_module.pagerduty.api_client.Response.__module__.split(".")[0]
+def _response_library() -> Any:
+    """The HTTP library whose Response the installed python-pagerduty returns."""
+    name = pd_module.pagerduty.api_client.Response.__module__.split(".")[0]
+    return {"httpx": httpx, "httpx2": httpx2}[name]
 
-    assert pd_module._client_http_error() is {"httpx": httpx, "httpx2": httpx2}[library].HTTPError
+
+def test_error_base_is_the_library_python_pagerduty_uses() -> None:
+    assert pd_module._client_http_error() is _response_library().HTTPError
 
 
 def test_error_base_falls_back_to_httpx_when_the_client_layout_moves(monkeypatch) -> None:
@@ -115,7 +119,6 @@ class _NotAnException:
 def test_error_base_falls_back_when_the_library_error_is_not_an_exception(
     monkeypatch, attribute
 ) -> None:
-    library = pd_module.pagerduty.api_client.Response.__module__.split(".")[0]
-    monkeypatch.setattr({"httpx": httpx, "httpx2": httpx2}[library], "HTTPError", attribute)
+    monkeypatch.setattr(_response_library(), "HTTPError", attribute)
 
     assert pd_module._client_http_error() is pd_module.httpx.HTTPError

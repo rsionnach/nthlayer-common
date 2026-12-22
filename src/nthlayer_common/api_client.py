@@ -36,6 +36,7 @@ VERDICT_ORDER_HEADER = "X-Verdict-Order"
 CORE_TOKEN_ENV = "NTHLAYER_CORE_TOKEN"
 UNAUTHORIZED = "unauthorized"
 FORBIDDEN = "forbidden"
+INVALID_WHOAMI = "invalid_whoami"
 # GET /whoami: how core admits callers, and the roles a principal may hold
 # (core's OpenAPI Whoami schema, opensrm-xgm4).
 WHOAMI_AUTH_MODES = frozenset({"token", "open", "insecure-no-auth"})
@@ -133,18 +134,21 @@ class CoreAPIClient:
             self.token = os.environ.get(CORE_TOKEN_ENV) or None
         if self.token is not None:
             _check_token(self.token)
+        # Set last: until here __init__ and __post_init__ may still write token.
         self._token_fixed = True
 
-    def __setattr__(self, name: str, value: Any) -> None:
+    def _refuse_token_change(self, name: str) -> None:
         # The token goes into the cached httpx client's headers, so it is fixed
         # at construction: make a new client to use another token.
         if name == "token" and getattr(self, "_token_fixed", False):
             raise AttributeError("CoreAPIClient.token is fixed at construction")
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        self._refuse_token_change(name)
         super().__setattr__(name, value)
 
     def __delattr__(self, name: str) -> None:
-        if name == "token" and getattr(self, "_token_fixed", False):
-            raise AttributeError("CoreAPIClient.token is fixed at construction")
+        self._refuse_token_change(name)
         super().__delattr__(name)
 
     async def __aenter__(self) -> CoreAPIClient:
@@ -285,7 +289,8 @@ class CoreAPIClient:
         """
         if status == 401:
             logger.warning(
-                "core_api_unauthorized path=%s token_sent=%s", path, self.token is not None,
+                "core_api_unauthorized path=%s token_sent=%s%s", path, self.token is not None,
+                "" if self.token is not None else f" (set {CORE_TOKEN_ENV})",
             )
             return APIResult(
                 ok=False, status_code=401, error=UNAUTHORIZED,
@@ -316,7 +321,7 @@ class CoreAPIClient:
         whoami = _whoami_from(result.data)
         if whoami is None:
             return APIResult(
-                ok=False, status_code=result.status_code, error="invalid_whoami",
+                ok=False, status_code=result.status_code, error=INVALID_WHOAMI,
                 detail={"body": result.data},
             )
         return APIResult(ok=True, status_code=result.status_code, data=whoami)

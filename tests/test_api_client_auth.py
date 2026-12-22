@@ -26,6 +26,7 @@ from nthlayer_common import api_client as api_module
 from nthlayer_common.api_client import (
     CORE_TOKEN_ENV,
     FORBIDDEN,
+    INVALID_WHOAMI,
     UNAUTHORIZED,
     CoreAPIClient,
     Whoami,
@@ -274,7 +275,7 @@ async def test_whoami_body_that_is_not_cores_shape_is_refused(route, body) -> No
     async with _client() as client:
         result = await client.whoami()
 
-    assert (result.ok, result.error) == (False, "invalid_whoami")
+    assert (result.ok, result.error) == (False, INVALID_WHOAMI)
     assert result.detail == {"body": body}
 
 
@@ -285,7 +286,7 @@ async def test_whoami_non_json_success_is_refused(route) -> None:
     async with _client() as client:
         result = await client.whoami()
 
-    assert (result.ok, result.error, result.detail) == (False, "invalid_whoami", {"body": None})
+    assert (result.ok, result.error, result.detail) == (False, INVALID_WHOAMI, {"body": None})
 
 
 async def test_whoami_on_a_core_without_it_passes_the_404_through(route) -> None:
