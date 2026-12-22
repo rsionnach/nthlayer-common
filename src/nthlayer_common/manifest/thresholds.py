@@ -368,7 +368,7 @@ def check_outcome_signal(signal: Any) -> None:
 
     One rule for both places the schema declares it: a segments threshold
     whose metric is ``outcomes`` (CORE §5.5.1) and the outcomes judgment SLO
-    (schema.json JudgmentSLOSpec, opensrm-ecna). A mapping with ``source``, a
+    (CORE §5.2.4, schema.json JudgmentSLOSpec, opensrm-ecna). A mapping with ``source``, a
     string, and ``window``, a Duration. Other keys are not checked here: the
     threshold entry's closure refuses them, the judgment SLO's open object
     admits them.
@@ -377,7 +377,10 @@ def check_outcome_signal(signal: Any) -> None:
         raise ValueError(f"'outcome_signal' must be a mapping, got {signal!r}")
     for key in ("source", "window"):
         if key not in signal:
-            raise ValueError(f"'outcome_signal' requires '{key}' (OPENSRM-CORE-v2 §5.5.1)")
+            raise ValueError(
+                f"'outcome_signal' requires '{key}' (OPENSRM-CORE-v2 §5.5.1 for a "
+                f"segments threshold, §5.2.4 for the outcomes judgment SLO)"
+            )
     if not isinstance(signal["source"], str):
         raise ValueError(
             f"'outcome_signal.source' must be a string, got {signal['source']!r}"

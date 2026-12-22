@@ -1158,7 +1158,12 @@ def test_what_loaded_before_still_loads_and_nothing_else_does(work):
     refused_since_8i66, inline_refused_since_8i66 = _refused_since_8i66(loaded_before)
     # Both halves are real: the annotations of two documents (v2-full and the
     # migration example) and the inline outcomes signal's three positions.
+    # 2 documents x (19 wrong values that are not a mapping, at
+    # metadata.annotations, + 21 that are not a string, at the pointer
+    # annotation each declares). WRONG_VALUES has 23 entries.
     assert len(refused_since_8i66) == 2 * 19 + 2 * 21
+    # outcome_signal: all 23 (none is a mapping with source and window),
+    # .source: 21 not a string, .window: 23 not a schema Duration.
     assert len(inline_refused_since_8i66) == 23 + 21 + 23
     assert refused_since_8i66 <= loaded_before
     assert not inline_refused_since_8i66 & loads_now

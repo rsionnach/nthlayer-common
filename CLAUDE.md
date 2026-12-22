@@ -44,7 +44,7 @@ These are load-bearing — wrong-side mistakes cause silent breakage.
        - thresholds — `manifest/thresholds.py` (bound tables, the
          closure table `THRESHOLD_TYPE_FIELDS` and `SEGMENTS_METRICS`
          (opensrm-7zpz), `FORBIDDEN_THRESHOLD_KEYS`, `srm_v1_threshold()`,
-         `threshold_to_v2_entry()`, `check_type_fields()`,
+         `threshold_to_v2_entry()`, `check_type_fields()`, `check_outcome_signal()`,
          `parse_bounds()`, `is_duration()`, `normalise_bins()`,
          `duration_seconds()`, `duration_milliseconds()`), also package-internal and not
          re-exported, except `duration_seconds()` and
