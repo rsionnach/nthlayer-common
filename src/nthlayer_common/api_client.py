@@ -12,7 +12,7 @@ import asyncio
 import logging
 import os
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 import httpx
 
@@ -37,9 +37,11 @@ CORE_TOKEN_ENV = "NTHLAYER_CORE_TOKEN"
 UNAUTHORIZED = "unauthorized"
 FORBIDDEN = "forbidden"
 INVALID_WHOAMI = "invalid_whoami"
-# GET /whoami: how core admits callers, and the roles a principal may hold
-# (core's OpenAPI Whoami schema, opensrm-xgm4).
-WHOAMI_AUTH_MODES = frozenset({"token", "open", "insecure-no-auth"})
+# GET /whoami: how core admits callers, and the roles this client knows
+# (core's OpenAPI Whoami schema, opensrm-xgm4). Nothing checks roles against
+# WHOAMI_ROLES: a role a newer core sends is kept (see Whoami).
+WhoamiAuth = Literal["token", "open", "insecure-no-auth"]
+WHOAMI_AUTH_MODES: frozenset[str] = frozenset(get_args(WhoamiAuth))
 WHOAMI_ROLES = frozenset({"operator", "reader", "writer"})
 
 
@@ -70,24 +72,44 @@ class Whoami:
 
     ``auth`` is ``token``, ``open`` (loopback, no tokens file) or
     ``insecure-no-auth``; in the last two every caller is ``anonymous`` with
-    every role, so an operator is only real when ``auth == "token"``.
+    every role, so an operator is only real when ``authenticated``.
+
+    ``roles`` holds what core sent, a role this client does not know
+    included (``WHOAMI_ROLES`` are the ones it does): test membership of the
+    role you need, never that the set holds only known roles.
     """
 
     principal: str
     roles: frozenset[str]
-    auth: str
+    auth: WhoamiAuth
+
+    @property
+    def authenticated(self) -> bool:
+        """Core admitted the caller by its token.
+
+        False for the anonymous caller of an ``open`` or ``insecure-no-auth``
+        core, which holds every role.
+        """
+        return self.auth == "token"
 
 
 def _whoami_from(body: Any) -> Whoami | None:
-    """A Whoami from core's response body, or None if it is not one."""
-    if not isinstance(body, dict) or set(body) != {"principal", "roles", "auth"}:
+    """A Whoami from core's response body, or None if it is not one.
+
+    A tolerant reader (opensrm-w084): a key or a role a newer core adds does
+    not refuse the body, so core can grow /whoami without a common release.
+    ``auth`` stays exact: it decides ``authenticated``, so a mode this client
+    does not know is refused rather than guessed.
+    """
+    if not isinstance(body, dict) or not {"principal", "roles", "auth"} <= set(body):
         return None
     principal, roles, auth = body["principal"], body["roles"], body["auth"]
     if not isinstance(principal, str) or not principal:
         return None
     if not isinstance(roles, list) or not all(isinstance(r, str) for r in roles):
         return None
-    if not set(roles) <= WHOAMI_ROLES or auth not in WHOAMI_AUTH_MODES:
+    # A list or object auth is unhashable: refuse it before the set lookup.
+    if not isinstance(auth, str) or auth not in WHOAMI_AUTH_MODES:
         return None
     return Whoami(principal=principal, roles=frozenset(roles), auth=auth)
 
@@ -311,9 +333,10 @@ class CoreAPIClient:
     async def whoami(self) -> APIResult:
         """GET /whoami: the caller as core authenticated it [opensrm-rbwy].
 
-        On success ``data`` is a ``Whoami``. A 2xx body that is not core's
-        Whoami shape is ``ok=False, error="invalid_whoami"``; a core older
-        than /whoami answers 404, returned as is.
+        On success ``data`` is a ``Whoami``. Extra keys and unknown roles are
+        accepted (opensrm-w084); a 2xx body missing a key, with a wrong type
+        or an unknown ``auth`` is ``ok=False, error="invalid_whoami"``; a core
+        older than /whoami answers 404, returned as is.
         """
         result = await self._request("GET", "/whoami")
         if not result.ok:

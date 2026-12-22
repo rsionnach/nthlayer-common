@@ -28,6 +28,7 @@ from nthlayer_common.api_client import (
     FORBIDDEN,
     INVALID_WHOAMI,
     UNAUTHORIZED,
+    WHOAMI_AUTH_MODES,
     CoreAPIClient,
     Whoami,
 )
@@ -254,17 +255,18 @@ async def test_whoami_returns_the_principal_core_authenticated(route) -> None:
     "body",
     [
         pytest.param({"principal": "a", "roles": ["reader"]}, id="missing-auth"),
-        pytest.param(
-            {"principal": "a", "roles": ["reader"], "auth": "token", "extra": 1}, id="extra-key"
-        ),
+        pytest.param({"roles": ["reader"], "auth": "token", "user": "a"}, id="missing-principal"),
+        pytest.param({"principal": "a", "auth": "token", "role": "reader"}, id="missing-roles"),
         pytest.param({"principal": "", "roles": ["reader"], "auth": "token"}, id="empty-principal"),
         pytest.param({"principal": 7, "roles": ["reader"], "auth": "token"}, id="principal-not-str"),
         pytest.param({"principal": "a", "roles": "reader", "auth": "token"}, id="roles-not-list"),
         pytest.param({"principal": "a", "roles": {"reader": 1}, "auth": "token"}, id="roles-object"),
         pytest.param({"principal": "a", "roles": [1], "auth": "token"}, id="role-not-str"),
         pytest.param({"principal": "a", "roles": [["reader"]], "auth": "token"}, id="role-nested-list"),
-        pytest.param({"principal": "a", "roles": ["admin"], "auth": "token"}, id="unknown-role"),
         pytest.param({"principal": "a", "roles": ["reader"], "auth": "basic"}, id="unknown-auth"),
+        pytest.param({"principal": "a", "roles": ["reader"], "auth": "Token"}, id="auth-wrong-case"),
+        pytest.param({"principal": "a", "roles": ["reader"], "auth": ["token"]}, id="auth-list"),
+        pytest.param({"principal": "a", "roles": ["reader"], "auth": {"token": 1}}, id="auth-object"),
         pytest.param(["principal"], id="not-an-object"),
         pytest.param(["principal", "roles", "auth"], id="list-of-the-key-names"),
     ],
@@ -277,6 +279,56 @@ async def test_whoami_body_that_is_not_cores_shape_is_refused(route, body) -> No
 
     assert (result.ok, result.error) == (False, INVALID_WHOAMI)
     assert result.detail == {"body": body}
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        pytest.param(
+            {"principal": "a", "roles": ["reader"], "auth": "token", "token_expires": "2027-01-01"},
+            Whoami(principal="a", roles=frozenset({"reader"}), auth="token"),
+            id="extra-key",
+        ),
+        pytest.param(
+            {"principal": "a", "roles": ["reader", "approver"], "auth": "token"},
+            Whoami(principal="a", roles=frozenset({"reader", "approver"}), auth="token"),
+            id="unknown-role-kept",
+        ),
+        pytest.param(
+            {"principal": "a", "roles": [], "auth": "token"},
+            Whoami(principal="a", roles=frozenset(), auth="token"),
+            id="no-roles",
+        ),
+    ],
+)
+async def test_whoami_reads_a_newer_cores_body(route, body, expected) -> None:
+    """A key or a role core adds later does not refuse the body (opensrm-w084)."""
+    route(lambda request: httpx.Response(200, json=body))
+
+    async with _client() as client:
+        result = await client.whoami()
+
+    assert (result.ok, result.data) == (True, expected)
+
+
+@pytest.mark.parametrize(
+    ("auth", "authenticated"),
+    [
+        # core's Whoami schema enum for auth (_openapi/paths_health.py)
+        pytest.param("token", True, id="token"),
+        pytest.param("open", False, id="open"),
+        pytest.param("insecure-no-auth", False, id="insecure-no-auth"),
+    ],
+)
+def test_only_a_token_caller_is_authenticated(auth, authenticated) -> None:
+    whoami = Whoami(principal="anonymous", roles=frozenset(ROLES), auth=auth)
+
+    assert whoami.authenticated is authenticated
+
+
+def test_auth_modes_are_cores() -> None:
+    """The modes match core's Whoami schema enum, as the cases above list them."""
+    assert {"token", "open", "insecure-no-auth"} == WHOAMI_AUTH_MODES
 
 
 async def test_whoami_non_json_success_is_refused(route) -> None:
