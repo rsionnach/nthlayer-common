@@ -4,6 +4,13 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [6.4.0](https://github.com/rsionnach/nthlayer-common/compare/v6.3.0...v6.4.0) (2026-12-22)
+
+
+### Features
+
+* whoami reads core's body tolerantly; Whoami.authenticated · opensrm-w084 ([5879672](https://github.com/rsionnach/nthlayer-common/commit/5879672e024232a08e86cb3d8e872f9ba3a63f81))
+
 ## [6.3.0](https://github.com/rsionnach/nthlayer-common/compare/v6.2.1...v6.3.0) (2026-12-22)
 
 
