@@ -1065,7 +1065,7 @@ wheels = [
 
 [[package]]
 name = "nthlayer-common"
-version = "6.4.1"
+version = "6.4.2"
 source = { editable = "." }
 dependencies = [
     { name = "anthropic" },

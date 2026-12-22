@@ -4,6 +4,13 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [6.4.2](https://github.com/rsionnach/nthlayer-common/compare/v6.4.1...v6.4.2) (2026-12-22)
+
+
+### Documentation
+
+* say who writes each verdict outcome status · opensrm-qexh ([8f12216](https://github.com/rsionnach/nthlayer-common/commit/8f12216b6400dd856a523f3c41068a8d52c5aadf))
+
 ## [6.4.1](https://github.com/rsionnach/nthlayer-common/compare/v6.4.0...v6.4.1) (2026-12-22)
 
 
