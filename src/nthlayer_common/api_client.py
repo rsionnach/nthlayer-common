@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -26,6 +27,21 @@ _TRANSIENT_CODES = frozenset({502, 503, 504, 429})
 VERDICT_ORDERS = frozenset({"asc", "desc"})
 VERDICT_ORDER_HEADER = "X-Verdict-Order"
 
+# Authentication to core [opensrm-rbwy, decision D3
+# (nthlayer/docs/superpowers/decisions/authentication-and-identity.md)].
+# The client sends ``Authorization: Bearer <token>`` when it has a token;
+# core answers 401 for a missing, malformed or unknown token and 403 when the
+# token's roles do not allow the route. Those two come back as APIResult
+# errors named here, whatever body (or proxy page) carried them.
+CORE_TOKEN_ENV = "NTHLAYER_CORE_TOKEN"
+UNAUTHORIZED = "unauthorized"
+FORBIDDEN = "forbidden"
+INVALID_WHOAMI = "invalid_whoami"
+# GET /whoami: how core admits callers, and the roles a principal may hold
+# (core's OpenAPI Whoami schema, opensrm-xgm4).
+WHOAMI_AUTH_MODES = frozenset({"token", "open", "insecure-no-auth"})
+WHOAMI_ROLES = frozenset({"operator", "reader", "writer"})
+
 
 @dataclass
 class APIResult:
@@ -37,6 +53,58 @@ class APIResult:
     error: str | None = None
     detail: dict | None = None
 
+    @property
+    def unauthorized(self) -> bool:
+        """Core refused the caller's token (401): missing, malformed or unknown."""
+        return self.error == UNAUTHORIZED
+
+    @property
+    def forbidden(self) -> bool:
+        """Core knows the caller, but its roles do not allow the route (403)."""
+        return self.error == FORBIDDEN
+
+
+@dataclass(frozen=True)
+class Whoami:
+    """The caller as core authenticated it (GET /whoami).
+
+    ``auth`` is ``token``, ``open`` (loopback, no tokens file) or
+    ``insecure-no-auth``; in the last two every caller is ``anonymous`` with
+    every role, so an operator is only real when ``auth == "token"``.
+    """
+
+    principal: str
+    roles: frozenset[str]
+    auth: str
+
+
+def _whoami_from(body: Any) -> Whoami | None:
+    """A Whoami from core's response body, or None if it is not one."""
+    if not isinstance(body, dict) or set(body) != {"principal", "roles", "auth"}:
+        return None
+    principal, roles, auth = body["principal"], body["roles"], body["auth"]
+    if not isinstance(principal, str) or not principal:
+        return None
+    if not isinstance(roles, list) or not all(isinstance(r, str) for r in roles):
+        return None
+    if not set(roles) <= WHOAMI_ROLES or auth not in WHOAMI_AUTH_MODES:
+        return None
+    return Whoami(principal=principal, roles=frozenset(roles), auth=auth)
+
+
+def _check_token(token: str) -> None:
+    """Refuse a token core could never accept, before any request.
+
+    Core reads ``Bearer <token>`` and refuses a token with surrounding
+    whitespace. The token must also be one header value httpx can send:
+    visible ASCII only (0x21-0x7e), so no space, control character or
+    non-ASCII letter, any of which would raise from every request instead.
+    """
+    if not token or not all("\x21" <= c <= "\x7e" for c in token):
+        raise ValueError(
+            f"{CORE_TOKEN_ENV} (or token=) must be a non-empty token of visible ASCII characters"
+        )
+
 
 @dataclass
 class CoreAPIClient:
@@ -44,6 +112,11 @@ class CoreAPIClient:
 
     Retries on transient failures (connection refused, 502, 503, 504, 429)
     with exponential backoff. Never raises on API errors — returns APIResult.
+
+    ``token`` is sent as ``Authorization: Bearer <token>``. Left as None, it
+    is read from ``NTHLAYER_CORE_TOKEN`` (unset or empty: no header, which an
+    open core on loopback accepts). A token core could never accept is a
+    ValueError at construction.
     """
 
     base_url: str = "http://localhost:8000"
@@ -51,11 +124,32 @@ class CoreAPIClient:
     initial_backoff: float = 1.0
     max_backoff: float = 30.0
     timeout: float = 30.0
+    token: str | None = field(default=None, repr=False)
     _client: httpx.AsyncClient = field(default=None, init=False, repr=False)
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False, repr=False)
 
     def __post_init__(self):
         self.base_url = self.base_url.rstrip("/")
+        if self.token is None:
+            self.token = os.environ.get(CORE_TOKEN_ENV) or None
+        if self.token is not None:
+            _check_token(self.token)
+        # Set last: until here __init__ and __post_init__ may still write token.
+        self._token_fixed = True
+
+    def _refuse_token_change(self, name: str) -> None:
+        # The token goes into the cached httpx client's headers, so it is fixed
+        # at construction: make a new client to use another token.
+        if name == "token" and getattr(self, "_token_fixed", False):
+            raise AttributeError("CoreAPIClient.token is fixed at construction")
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        self._refuse_token_change(name)
+        super().__setattr__(name, value)
+
+    def __delattr__(self, name: str) -> None:
+        self._refuse_token_change(name)
+        super().__delattr__(name)
 
     async def __aenter__(self) -> CoreAPIClient:
         return self
@@ -66,9 +160,11 @@ class CoreAPIClient:
     async def _get_client(self) -> httpx.AsyncClient:
         async with self._lock:
             if self._client is None or self._client.is_closed:
+                headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
                 self._client = httpx.AsyncClient(
                     base_url=self.base_url,
                     timeout=self.timeout,
+                    headers=headers,
                 )
             return self._client
 
@@ -136,6 +232,9 @@ class CoreAPIClient:
                             )
                     return APIResult(ok=True, status_code=response.status_code, data=body)
 
+                if response.status_code in (401, 403):
+                    return self._auth_refused(response.status_code, path, body)
+
                 # Error path: extract meaningful error text
                 if isinstance(body, dict):
                     error_msg = body.get("error", f"http_{response.status_code}")
@@ -182,10 +281,50 @@ class CoreAPIClient:
             detail={"message": f"All {self.max_retries + 1} attempts failed: {last_error}"},
         )
 
+    def _auth_refused(self, status: int, path: str, body: Any) -> APIResult:
+        """A 401 or 403 as a typed result, whatever its body said.
+
+        401 detail says whether a token was sent (none, or core refused it);
+        403 detail is core's own (``required_roles``) when it sent one.
+        """
+        if status == 401:
+            logger.warning(
+                "core_api_unauthorized path=%s token_sent=%s%s", path, self.token is not None,
+                "" if self.token is not None else f" (set {CORE_TOKEN_ENV})",
+            )
+            return APIResult(
+                ok=False, status_code=401, error=UNAUTHORIZED,
+                detail={"token_sent": self.token is not None},
+            )
+        logger.warning("core_api_forbidden path=%s", path)
+        detail = body.get("detail") if isinstance(body, dict) else None
+        return APIResult(
+            ok=False, status_code=403, error=FORBIDDEN,
+            detail=detail if isinstance(detail, dict) else None,
+        )
+
     # -- Health --
 
     async def health(self) -> APIResult:
         return await self._request("GET", "/health")
+
+    async def whoami(self) -> APIResult:
+        """GET /whoami: the caller as core authenticated it [opensrm-rbwy].
+
+        On success ``data`` is a ``Whoami``. A 2xx body that is not core's
+        Whoami shape is ``ok=False, error="invalid_whoami"``; a core older
+        than /whoami answers 404, returned as is.
+        """
+        result = await self._request("GET", "/whoami")
+        if not result.ok:
+            return result
+        whoami = _whoami_from(result.data)
+        if whoami is None:
+            return APIResult(
+                ok=False, status_code=result.status_code, error=INVALID_WHOAMI,
+                detail={"body": result.data},
+            )
+        return APIResult(ok=True, status_code=result.status_code, data=whoami)
 
     # -- Verdicts --
 

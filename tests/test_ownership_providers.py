@@ -29,7 +29,11 @@ import pytest
 
 import nthlayer_common
 import nthlayer_common.providers.pagerduty as pd_module
-from nthlayer_common.identity.ownership import OwnershipResolver, OwnershipSource
+from nthlayer_common.identity.ownership import (
+    OwnershipResolver,
+    OwnershipSource,
+    create_demo_attribution,
+)
 from nthlayer_common.identity.ownership_providers import (
     BackstageOwnershipProvider,
     KubernetesOwnershipProvider,
@@ -363,3 +367,22 @@ async def test_pagerduty_escalation_policy_failure_falls_back_and_logs_why(pd_cl
     [failure] = _warnings(caplog, "nthlayer_common.identity.ownership_providers.pagerduty")
     assert failure.args[0] == "PPOL456"
     assert isinstance(failure.args[1], Exception)
+
+
+@pytest.mark.asyncio
+async def test_demo_kubernetes_signal_has_the_shape_the_provider_writes():
+    """The demo's Kubernetes signal is what KubernetesOwnershipProvider returns
+    for the same Service (opensrm-cz2u): same metadata keys and confidence."""
+    demo = next(
+        s for s in create_demo_attribution().signals if s.source is OwnershipSource.KUBERNETES
+    )
+    dep = _FakeDepProvider({"payments-api": {"team": "payments", "namespace": "default"}})
+    real = await KubernetesOwnershipProvider(dep_provider=dep).get_owner("payments-api")
+
+    assert real is not None
+    assert demo.metadata == real.metadata
+    assert (demo.owner, demo.confidence, demo.owner_type) == (
+        real.owner,
+        real.confidence,
+        real.owner_type,
+    )

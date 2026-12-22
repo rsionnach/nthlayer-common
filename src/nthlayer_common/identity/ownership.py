@@ -279,7 +279,7 @@ def create_demo_attribution() -> OwnershipAttribution:
                 owner="payments",
                 confidence=0.75,
                 owner_type="team",
-                metadata={"label": "team=payments", "namespace": "default"},
+                metadata={"attribute": "team=payments", "namespace": "default"},
             ),
         ],
         slack_channel="#team-payments",
