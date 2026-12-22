@@ -17,6 +17,8 @@ client:
 
 from __future__ import annotations
 
+import dataclasses
+
 import httpx
 import pytest
 
@@ -296,7 +298,14 @@ def test_token_cannot_be_changed_after_construction() -> None:
 
     with pytest.raises(AttributeError):
         client.token = "tok-b"
+    with pytest.raises(AttributeError):
+        del client.token
     assert client.token == "tok-a"
+
+
+def test_replace_checks_the_new_token() -> None:
+    with pytest.raises(ValueError):
+        dataclasses.replace(_client(token="tok-a"), token="tok b")
 
 
 async def test_auth_refusal_after_a_transient_error_is_typed(route) -> None:

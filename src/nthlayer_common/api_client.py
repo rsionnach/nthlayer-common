@@ -142,6 +142,11 @@ class CoreAPIClient:
             raise AttributeError("CoreAPIClient.token is fixed at construction")
         super().__setattr__(name, value)
 
+    def __delattr__(self, name: str) -> None:
+        if name == "token" and getattr(self, "_token_fixed", False):
+            raise AttributeError("CoreAPIClient.token is fixed at construction")
+        super().__delattr__(name)
+
     async def __aenter__(self) -> CoreAPIClient:
         return self
 
