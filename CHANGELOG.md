@@ -10,33 +10,12 @@ Apache-2.0.
 ### Features
 
 * CoreAPIClient sends a bearer token from NTHLAYER_CORE_TOKEN, types 401/403, and adds whoami() (opensrm-rbwy) ([214f32b](https://github.com/rsionnach/nthlayer-common/commit/214f32b4e0d6ba3faf9434eeb570055d40b8f455))
-* CoreAPIClient sends a bearer token from NTHLAYER_CORE_TOKEN, types 401/403, and adds whoami() (opensrm-rbwy) ([0c505c0](https://github.com/rsionnach/nthlayer-common/commit/0c505c0b5ca101bb1e849b83589d7819c4cd5fb5))
-* CoreAPIClient sends a bearer token from NTHLAYER_CORE_TOKEN, types 401/403, and adds whoami() (opensrm-rbwy) ([a752661](https://github.com/rsionnach/nthlayer-common/commit/a75266118ede837587f58067c56dbaec8c105bdc))
-* CoreAPIClient sends a bearer token from NTHLAYER_CORE_TOKEN, types 401/403, and adds whoami() (opensrm-rbwy) ([772f520](https://github.com/rsionnach/nthlayer-common/commit/772f5209bd83d2800ca330a52000e7688072684f))
-* CoreAPIClient sends a bearer token from NTHLAYER_CORE_TOKEN, types 401/403, and adds whoami() (opensrm-rbwy) ([bc5de22](https://github.com/rsionnach/nthlayer-common/commit/bc5de22c821c37fd4fffa5d017bb96e671b9c6d7))
-* CoreAPIClient sends a bearer token from NTHLAYER_CORE_TOKEN, types 401/403, and adds whoami() (opensrm-rbwy) ([4cf9150](https://github.com/rsionnach/nthlayer-common/commit/4cf9150bad979d1814408fe3bc864eb4d76c6af6))
-* CoreAPIClient sends a bearer token from NTHLAYER_CORE_TOKEN, types 401/403, and adds whoami() (opensrm-rbwy) ([d82eaaf](https://github.com/rsionnach/nthlayer-common/commit/d82eaaf4209bb73601fca5e02e14d68a356469b6))
-* CoreAPIClient sends a bearer token from NTHLAYER_CORE_TOKEN, types 401/403, and adds whoami() (opensrm-rbwy) ([e861f29](https://github.com/rsionnach/nthlayer-common/commit/e861f29b0677f1486292434566541d864e7a0d28))
 
 
 ### Bug Fixes
 
 * demo ownership writes the Kubernetes attribute key (opensrm-cz2u) ([214f32b](https://github.com/rsionnach/nthlayer-common/commit/214f32b4e0d6ba3faf9434eeb570055d40b8f455))
-* demo ownership writes the Kubernetes attribute key (opensrm-cz2u) ([0c505c0](https://github.com/rsionnach/nthlayer-common/commit/0c505c0b5ca101bb1e849b83589d7819c4cd5fb5))
-* demo ownership writes the Kubernetes attribute key (opensrm-cz2u) ([a752661](https://github.com/rsionnach/nthlayer-common/commit/a75266118ede837587f58067c56dbaec8c105bdc))
-* demo ownership writes the Kubernetes attribute key (opensrm-cz2u) ([772f520](https://github.com/rsionnach/nthlayer-common/commit/772f5209bd83d2800ca330a52000e7688072684f))
-* demo ownership writes the Kubernetes attribute key (opensrm-cz2u) ([bc5de22](https://github.com/rsionnach/nthlayer-common/commit/bc5de22c821c37fd4fffa5d017bb96e671b9c6d7))
-* demo ownership writes the Kubernetes attribute key (opensrm-cz2u) ([4cf9150](https://github.com/rsionnach/nthlayer-common/commit/4cf9150bad979d1814408fe3bc864eb4d76c6af6))
-* demo ownership writes the Kubernetes attribute key (opensrm-cz2u) ([d82eaaf](https://github.com/rsionnach/nthlayer-common/commit/d82eaaf4209bb73601fca5e02e14d68a356469b6))
-* demo ownership writes the Kubernetes attribute key (opensrm-cz2u) ([e861f29](https://github.com/rsionnach/nthlayer-common/commit/e861f29b0677f1486292434566541d864e7a0d28))
 * PagerDutyProvider wraps python-pagerduty's own HTTP errors (opensrm-gqx0) ([214f32b](https://github.com/rsionnach/nthlayer-common/commit/214f32b4e0d6ba3faf9434eeb570055d40b8f455))
-* PagerDutyProvider wraps python-pagerduty's own HTTP errors (opensrm-gqx0) ([0c505c0](https://github.com/rsionnach/nthlayer-common/commit/0c505c0b5ca101bb1e849b83589d7819c4cd5fb5))
-* PagerDutyProvider wraps python-pagerduty's own HTTP errors (opensrm-gqx0) ([a752661](https://github.com/rsionnach/nthlayer-common/commit/a75266118ede837587f58067c56dbaec8c105bdc))
-* PagerDutyProvider wraps python-pagerduty's own HTTP errors (opensrm-gqx0) ([772f520](https://github.com/rsionnach/nthlayer-common/commit/772f5209bd83d2800ca330a52000e7688072684f))
-* PagerDutyProvider wraps python-pagerduty's own HTTP errors (opensrm-gqx0) ([bc5de22](https://github.com/rsionnach/nthlayer-common/commit/bc5de22c821c37fd4fffa5d017bb96e671b9c6d7))
-* PagerDutyProvider wraps python-pagerduty's own HTTP errors (opensrm-gqx0) ([4cf9150](https://github.com/rsionnach/nthlayer-common/commit/4cf9150bad979d1814408fe3bc864eb4d76c6af6))
-* PagerDutyProvider wraps python-pagerduty's own HTTP errors (opensrm-gqx0) ([d82eaaf](https://github.com/rsionnach/nthlayer-common/commit/d82eaaf4209bb73601fca5e02e14d68a356469b6))
-* PagerDutyProvider wraps python-pagerduty's own HTTP errors (opensrm-gqx0) ([e861f29](https://github.com/rsionnach/nthlayer-common/commit/e861f29b0677f1486292434566541d864e7a0d28))
 
 ## [6.2.1](https://github.com/rsionnach/nthlayer-common/compare/v6.2.0...v6.2.1) (2026-12-22)
 
