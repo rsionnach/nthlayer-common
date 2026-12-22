@@ -619,7 +619,20 @@ or transport errors. The one raise is caller input: `get_verdicts(order=)`
 outside `asc`/`desc` is a ValueError, before any request.
 
 - `CoreAPIClient(base_url="http://localhost:8000", max_retries=3,
-  initial_backoff=1.0, max_backoff=30.0, timeout=30.0)`.
+  initial_backoff=1.0, max_backoff=30.0, timeout=30.0, token=None)`.
+- Authentication (opensrm-rbwy, decision D3): `token`, or
+  `NTHLAYER_CORE_TOKEN` (`CORE_TOKEN_ENV`) when it is None, is sent as
+  `Authorization: Bearer <token>`; unset or empty sends no header (an open
+  core on loopback). A token with whitespace in it is a ValueError at
+  construction. 401 is `error="unauthorized"` (`UNAUTHORIZED`,
+  `result.unauthorized`) with `detail={"token_sent": bool}`; 403 is
+  `error="forbidden"` (`FORBIDDEN`, `result.forbidden`) with core's detail
+  (`required_roles`) when it is a mapping, else None. Neither is retried,
+  and either is typed whatever the body (a proxy's HTML page included).
+  `whoami()` is GET /whoami: `data` is a `Whoami(principal, roles, auth)`
+  (`roles` a frozenset; `auth` is `token`, `open` or `insecure-no-auth`); a
+  2xx body that is not core's Whoami shape is `error="invalid_whoami"`; a
+  core without the route answers 404, passed through.
 - Transient codes (502, 503, 504, 429) retried with exponential
   backoff. Connection errors (ConnectError, ConnectTimeout, OSError)
   reset the httpx client before retry. Timeout errors retried without
