@@ -37,8 +37,9 @@ CORE_TOKEN_ENV = "NTHLAYER_CORE_TOKEN"
 UNAUTHORIZED = "unauthorized"
 FORBIDDEN = "forbidden"
 INVALID_WHOAMI = "invalid_whoami"
-# GET /whoami: how core admits callers, and the roles a principal may hold
-# (core's OpenAPI Whoami schema, opensrm-xgm4).
+# GET /whoami: how core admits callers, and the roles this client knows
+# (core's OpenAPI Whoami schema, opensrm-xgm4). Nothing checks roles against
+# WHOAMI_ROLES: a role a newer core sends is kept (see Whoami).
 WhoamiAuth = Literal["token", "open", "insecure-no-auth"]
 WHOAMI_AUTH_MODES: frozenset[str] = frozenset(get_args(WhoamiAuth))
 WHOAMI_ROLES = frozenset({"operator", "reader", "writer"})
@@ -84,7 +85,11 @@ class Whoami:
 
     @property
     def authenticated(self) -> bool:
-        """Core admitted the caller by its token, not as an open core's anonymous."""
+        """Core admitted the caller by its token.
+
+        False for the anonymous caller of an ``open`` or ``insecure-no-auth``
+        core, which holds every role.
+        """
         return self.auth == "token"
 
 
@@ -103,6 +108,7 @@ def _whoami_from(body: Any) -> Whoami | None:
         return None
     if not isinstance(roles, list) or not all(isinstance(r, str) for r in roles):
         return None
+    # A list or object auth is unhashable: refuse it before the set lookup.
     if not isinstance(auth, str) or auth not in WHOAMI_AUTH_MODES:
         return None
     return Whoami(principal=principal, roles=frozenset(roles), auth=auth)
@@ -327,9 +333,10 @@ class CoreAPIClient:
     async def whoami(self) -> APIResult:
         """GET /whoami: the caller as core authenticated it [opensrm-rbwy].
 
-        On success ``data`` is a ``Whoami``. A 2xx body that is not core's
-        Whoami shape is ``ok=False, error="invalid_whoami"``; a core older
-        than /whoami answers 404, returned as is.
+        On success ``data`` is a ``Whoami``. Extra keys and unknown roles are
+        accepted (opensrm-w084); a 2xx body missing a key, with a wrong type
+        or an unknown ``auth`` is ``ok=False, error="invalid_whoami"``; a core
+        older than /whoami answers 404, returned as is.
         """
         result = await self._request("GET", "/whoami")
         if not result.ok:
