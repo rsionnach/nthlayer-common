@@ -103,7 +103,7 @@ def _whoami_from(body: Any) -> Whoami | None:
         return None
     if not isinstance(roles, list) or not all(isinstance(r, str) for r in roles):
         return None
-    if auth not in WHOAMI_AUTH_MODES:
+    if not isinstance(auth, str) or auth not in WHOAMI_AUTH_MODES:
         return None
     return Whoami(principal=principal, roles=frozenset(roles), auth=auth)
 
