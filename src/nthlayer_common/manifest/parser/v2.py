@@ -206,7 +206,6 @@ def parse_opensrm_v2(
     annotations = _mapping(metadata.get("annotations", {}), "metadata.annotations")
 
     # Owner → team extraction
-
     owner = spec.get("owner", {})
     ownership = _parse_v2_owner(owner, annotations)
     if not ownership:

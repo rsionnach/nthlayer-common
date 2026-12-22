@@ -1160,7 +1160,8 @@ def test_what_loaded_before_still_loads_and_nothing_else_does(work):
     # migration example) and the inline outcomes signal's three positions.
     # 2 documents x (19 wrong values that are not a mapping, at
     # metadata.annotations, + 21 that are not a string, at the pointer
-    # annotation each declares). WRONG_VALUES has 23 entries.
+    # annotation each declares), counted over WRONG_VALUES (23 entries when
+    # this was written: an entry added there changes these sums).
     assert len(refused_since_8i66) == 2 * 19 + 2 * 21
     # outcome_signal: all 23 (none is a mapping with source and window),
     # .source: 21 not a string, .window: 23 not a schema Duration.
