@@ -4,6 +4,13 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [6.2.1](https://github.com/rsionnach/nthlayer-common/compare/v6.2.0...v6.2.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* Mimir ruler client pushes one rule group per request · opensrm-nn35 ([3400a28](https://github.com/rsionnach/nthlayer-common/commit/3400a286dea08ee822aa3002202d5f4d56c9b333))
+
 ## [6.2.0](https://github.com/rsionnach/nthlayer-common/compare/v6.1.1...v6.2.0) (2026-12-21)
 
 
