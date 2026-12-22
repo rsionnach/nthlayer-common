@@ -201,9 +201,11 @@ def parse_opensrm_v2(
 
     namespace = metadata.get("namespace", "default")
 
-    # Owner → team extraction
+    # metadata.annotations is a StringMap (schema.json): read once here, as a
+    # mapping, for the ownership pointers below and the manifest's own copy.
     annotations = _mapping(metadata.get("annotations", {}), "metadata.annotations")
 
+    # Owner → team extraction
     owner = spec.get("owner", {})
     ownership = _parse_v2_owner(owner, annotations)
     if not ownership:
@@ -432,9 +434,9 @@ def _pointer_annotation(annotations: dict[str, Any], key: str) -> str | None:
     other value is refused rather than coerced. The empty string is a valid
     value that points at nothing, so it reads as no pointer.
     """
-    value = annotations.get(key)
-    if value is None and key not in annotations:
+    if key not in annotations:
         return None
+    value = annotations[key]
     if not isinstance(value, str):
         raise OpenSRMV2ParseError(
             f"metadata.annotations['{key}'] must be a string, not {shape(value)}"

@@ -310,6 +310,10 @@ class Ownership:
     When group_ref is set (v2), team is populated from the resolved
     Backstage entity reference at parse time. Ref resolution failure
     is a parse error — no silent fallback.
+
+    In v2, ``runbook`` and ``documentation`` come from the manifest's
+    ``metadata.annotations`` keys ``opensrm.nthlayer.io/runbook`` and
+    ``opensrm.nthlayer.io/documentation`` (opensrm-tko8.2), not spec.owner.
     """
 
     team: str
