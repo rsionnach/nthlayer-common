@@ -158,6 +158,20 @@ trail.
   Note: `assessment` is **not** a verdict_type (removed in
   opensrm-saun.1.2) — topology_drift/contract_divergence/
   correlation_snapshot are observations → ASSESSMENT_KINDS.
+- Outcome statuses (`VALID_OUTCOME_STATUSES`, opensrm-qexh): a verdict
+  starts `pending` and `resolve()` moves it to one of five. Who writes
+  each in the shipped ecosystem:
+  - `confirmed`: core's `POST /verdicts/{id}/outcome` (its default
+    `outcome_status`).
+  - `overridden`: core's override route (Bench, the override adapter).
+  - `expired`: the learn worker and `SQLiteVerdictStore`'s TTL sweep,
+    for a verdict whose outcome never came.
+  - `partial` and `superseded`: **no shipped writer.** They are a
+    contract for an external decision-maker, kept on purpose: core
+    accepts both on `POST /verdicts/{id}/outcome`, learn scores
+    `partial` 0.5, and the stores count it in `partial_rate`.
+    `supersede(old, new)` resolves `old` as `superseded` and links the
+    two; nothing in the runtime path calls it yet.
 - Operations: `create`, `link`, `resolve`, `supersede`. Thread-safe ID
   format: `vrd-{date}-{uuid8}-{seq:05d}`.
 - Store: `VerdictStore(ABC)` with `MemoryStore` and
