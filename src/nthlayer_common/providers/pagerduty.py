@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import importlib
 from collections.abc import Callable, Iterable
 from typing import Any
 
@@ -24,6 +25,25 @@ DEFAULT_USER_AGENT = "nthlayer-provider-pagerduty/0.1.0"
 
 class PagerDutyProviderError(ProviderError):
     """Raised when the PagerDuty provider encounters an error."""
+
+
+def _client_http_error() -> type[Exception]:
+    """The HTTP error base of the library python-pagerduty itself uses.
+
+    python-pagerduty 6 is built on httpx and 7 on httpx2, whose errors do not
+    derive from httpx's [opensrm-gqx0]; the dependency range allows both.
+    """
+    library = pagerduty.api_client.Response.__module__.split(".")[0]
+    return importlib.import_module(library).HTTPError
+
+
+# Errors a request can raise, wrapped as PagerDutyProviderError.
+_REQUEST_ERRORS: tuple[type[Exception], ...] = (
+    pagerduty.HttpError,
+    pagerduty.ServerHttpError,
+    httpx.HTTPError,
+    _client_http_error(),
+)
 
 
 class PagerDutyProvider(Provider):
@@ -100,14 +120,14 @@ class PagerDutyProvider(Provider):
 
         def _call() -> dict[str, Any]:
             try:
-                response: httpx.Response = getattr(self._client, method)(
+                response = getattr(self._client, method)(
                     path,
                     timeout=self._timeout,
                     headers=headers,
                     **kwargs,
                 )
                 response.raise_for_status()
-            except (pagerduty.HttpError, pagerduty.ServerHttpError, httpx.HTTPError) as exc:
+            except _REQUEST_ERRORS as exc:
                 raise PagerDutyProviderError(str(exc)) from exc
             try:
                 return response.json()
