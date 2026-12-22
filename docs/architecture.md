@@ -597,10 +597,18 @@ spec §1).
 - `CortexClient`, `PagerDutyClient`, `SlackAPIClient`.
 - `MimirRulerProvider(ruler_url, *, tenant_id, api_key, username,
   password, timeout=30.0, user_agent, max_retries=3,
-  backoff_factor=2.0)` — canonical in `clients.mimir`.
-  `push_rules(namespace, rules_yaml)` →
-  `RulerPushResult(success, namespace, status_code, message,
-  groups_pushed)`. Also `delete_rules()`, `list_rules()`,
+  backoff_factor=2.0, rules_api_path=MIMIR_RULES_API_PATH)` — canonical
+  in `clients.mimir`. Every call goes under `rules_api_path`: Mimir's
+  `/prometheus/config/v1/rules` by default, `CORTEX_RULES_API_PATH`
+  (`/api/v1/rules`) for Cortex (opensrm-nn35).
+  `push_rules(namespace, rules_yaml)` parses the rules file and POSTs
+  each group on its own (the ruler takes one group per request); a file
+  with no groups, an unnamed group or a repeated name raises
+  `MimirRulerError` before any request, as does the ruler refusing every
+  group. Returns `RulerPushResult(success, namespace, status_code,
+  message, groups_pushed, failed_groups)`, `success=False` naming the
+  refused groups when only some were refused. Also `delete_rules()`,
+  `list_rules()` (the ruler's YAML listing, by namespace),
   `health_check()`.
 
 ### CoreAPIClient (`nthlayer_common.api_client`)
