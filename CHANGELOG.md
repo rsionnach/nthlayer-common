@@ -4,6 +4,18 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [6.2.1](https://github.com/rsionnach/nthlayer-common/compare/v6.2.0...v6.2.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* Mimir ruler client pushes one rule group per request · opensrm-nn35 ([3400a28](https://github.com/rsionnach/nthlayer-common/commit/3400a286dea08ee822aa3002202d5f4d56c9b333))
+* Mimir ruler client pushes one rule group per request · opensrm-nn35 ([c09b49b](https://github.com/rsionnach/nthlayer-common/commit/c09b49b247ac5aa7aa0e6dbf4980bd8d78fc5e62))
+* Mimir ruler client pushes one rule group per request · opensrm-nn35 ([1c0bd58](https://github.com/rsionnach/nthlayer-common/commit/1c0bd58ed01c2e35eced820ce1ecf79571278300))
+* Mimir ruler client pushes one rule group per request · opensrm-nn35 ([26de599](https://github.com/rsionnach/nthlayer-common/commit/26de59942a63898a54022f43b4b058f88974c3c1))
+* Mimir ruler client pushes one rule group per request · opensrm-nn35 ([0489d5c](https://github.com/rsionnach/nthlayer-common/commit/0489d5c703a585e4ecb312929a15585f909a3972))
+* Mimir ruler client pushes one rule group per request · opensrm-nn35 ([6c4bb20](https://github.com/rsionnach/nthlayer-common/commit/6c4bb2045e6f1eb7066523d920657bd48b62e5b5))
+
 ## [6.2.0](https://github.com/rsionnach/nthlayer-common/compare/v6.1.1...v6.2.0) (2026-12-21)
 
 
