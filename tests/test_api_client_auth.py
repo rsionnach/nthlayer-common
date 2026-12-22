@@ -208,7 +208,26 @@ async def test_auth_refusal_is_not_retried(route) -> None:
         result = await client.whoami()
 
     assert result.unauthorized is True
+    assert result.detail == {"token_sent": False}
     assert len(core.requests) == 1
+
+
+@pytest.mark.parametrize("status", [401, 403])
+async def test_proxy_auth_refusal_is_typed_with_retries_on(route, status) -> None:
+    """The default client retries; a 401/403 is still typed on the first answer."""
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(status, text="<html>Denied</html>")
+
+    route(handler)
+    async with CoreAPIClient(base_url="http://core", initial_backoff=0.0, token="tok") as client:
+        result = await client.whoami()
+
+    assert result.error == (UNAUTHORIZED if status == 401 else FORBIDDEN)
+    assert result.detail == ({"token_sent": True} if status == 401 else None)
+    assert len(seen) == 1
 
 
 async def test_health_needs_no_token(route) -> None:
@@ -240,10 +259,13 @@ async def test_whoami_returns_the_principal_core_authenticated(route) -> None:
         pytest.param({"principal": "", "roles": ["reader"], "auth": "token"}, id="empty-principal"),
         pytest.param({"principal": 7, "roles": ["reader"], "auth": "token"}, id="principal-not-str"),
         pytest.param({"principal": "a", "roles": "reader", "auth": "token"}, id="roles-not-list"),
+        pytest.param({"principal": "a", "roles": {"reader": 1}, "auth": "token"}, id="roles-object"),
         pytest.param({"principal": "a", "roles": [1], "auth": "token"}, id="role-not-str"),
+        pytest.param({"principal": "a", "roles": [["reader"]], "auth": "token"}, id="role-nested-list"),
         pytest.param({"principal": "a", "roles": ["admin"], "auth": "token"}, id="unknown-role"),
         pytest.param({"principal": "a", "roles": ["reader"], "auth": "basic"}, id="unknown-auth"),
         pytest.param(["principal"], id="not-an-object"),
+        pytest.param(["principal", "roles", "auth"], id="list-of-the-key-names"),
     ],
 )
 async def test_whoami_body_that_is_not_cores_shape_is_refused(route, body) -> None:
@@ -254,6 +276,16 @@ async def test_whoami_body_that_is_not_cores_shape_is_refused(route, body) -> No
 
     assert (result.ok, result.error) == (False, "invalid_whoami")
     assert result.detail == {"body": body}
+
+
+async def test_whoami_non_json_success_is_refused(route) -> None:
+    """A 200 that is not JSON (a proxy's page) is not core's Whoami."""
+    route(lambda request: httpx.Response(200, text="<html>Welcome</html>"))
+
+    async with _client() as client:
+        result = await client.whoami()
+
+    assert (result.ok, result.error, result.detail) == (False, "invalid_whoami", {"body": None})
 
 
 async def test_whoami_on_a_core_without_it_passes_the_404_through(route) -> None:
@@ -268,6 +300,7 @@ async def test_whoami_on_a_core_without_it_passes_the_404_through(route) -> None
 @pytest.mark.parametrize(
     "token",
     [
+        pytest.param("", id="empty"),
         pytest.param(" tok", id="leading-space"),
         pytest.param("tok\n", id="trailing-newline"),
         pytest.param("to k", id="inner-space"),
@@ -320,3 +353,4 @@ async def test_auth_refusal_after_a_transient_error_is_typed(route) -> None:
         result = await client.whoami()
 
     assert (result.status_code, result.unauthorized) == (401, True)
+    assert result.detail == {"token_sent": True}

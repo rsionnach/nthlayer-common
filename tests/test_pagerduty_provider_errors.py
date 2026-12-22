@@ -102,3 +102,20 @@ def test_error_base_falls_back_to_httpx_when_the_client_layout_moves(monkeypatch
     monkeypatch.delattr(pd_module.pagerduty.api_client, "Response")
 
     assert pd_module._client_http_error() is httpx.HTTPError
+
+
+class _NotAnException:
+    pass
+
+
+@pytest.mark.parametrize(
+    "attribute",
+    [pytest.param("HTTPError", id="not-a-type"), pytest.param(_NotAnException, id="not-an-exception")],
+)
+def test_error_base_falls_back_when_the_library_error_is_not_an_exception(
+    monkeypatch, attribute
+) -> None:
+    library = pd_module.pagerduty.api_client.Response.__module__.split(".")[0]
+    monkeypatch.setattr({"httpx": httpx, "httpx2": httpx2}[library], "HTTPError", attribute)
+
+    assert pd_module._client_http_error() is pd_module.httpx.HTTPError
