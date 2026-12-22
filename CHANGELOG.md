@@ -14,7 +14,6 @@ Apache-2.0.
 
 ### Code Refactoring
 
-* commit alone would not. ([f282305](https://github.com/rsionnach/nthlayer-common/commit/f28230561ead0de5cf4fb2f834a049d132777530))
 * tidy after 8i66 · opensrm-e2ln ([29e7bcc](https://github.com/rsionnach/nthlayer-common/commit/29e7bcc59dbd3f9bb5061d689574d64bed44a4a4))
 
 ## [6.4.0](https://github.com/rsionnach/nthlayer-common/compare/v6.3.0...v6.4.0) (2026-12-22)
