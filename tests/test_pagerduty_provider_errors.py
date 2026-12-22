@@ -19,6 +19,7 @@ import httpx
 import httpx2
 import pytest
 
+import nthlayer_common.providers.pagerduty as pd_module
 from nthlayer_common.providers.pagerduty import PagerDutyProvider, PagerDutyProviderError
 
 
@@ -89,3 +90,15 @@ async def test_health_check_reports_an_httpx2_error_as_unreachable() -> None:
     health = await _provider(_Client(NOT_FOUND)).health_check()
 
     assert health.status == "unreachable"
+
+
+def test_error_base_is_the_library_python_pagerduty_uses() -> None:
+    library = pd_module.pagerduty.api_client.Response.__module__.split(".")[0]
+
+    assert pd_module._client_http_error() is {"httpx": httpx, "httpx2": httpx2}[library].HTTPError
+
+
+def test_error_base_falls_back_to_httpx_when_the_client_layout_moves(monkeypatch) -> None:
+    monkeypatch.delattr(pd_module.pagerduty.api_client, "Response")
+
+    assert pd_module._client_http_error() is httpx.HTTPError

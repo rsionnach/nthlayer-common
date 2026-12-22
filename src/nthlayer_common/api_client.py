@@ -95,12 +95,13 @@ def _check_token(token: str) -> None:
     """Refuse a token core could never accept, before any request.
 
     Core reads ``Bearer <token>`` and refuses a token with surrounding
-    whitespace; a token with a space or a line break in it cannot be one
-    header value either.
+    whitespace. The token must also be one header value httpx can send:
+    visible ASCII only (0x21-0x7e), so no space, control character or
+    non-ASCII letter, any of which would raise from every request instead.
     """
-    if not token or any(c.isspace() for c in token):
+    if not token or not all("\x21" <= c <= "\x7e" for c in token):
         raise ValueError(
-            f"{CORE_TOKEN_ENV} (or token=) must be a non-empty token with no whitespace"
+            f"{CORE_TOKEN_ENV} (or token=) must be a non-empty token of visible ASCII characters"
         )
 
 
@@ -132,6 +133,14 @@ class CoreAPIClient:
             self.token = os.environ.get(CORE_TOKEN_ENV) or None
         if self.token is not None:
             _check_token(self.token)
+        self._token_fixed = True
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        # The token goes into the cached httpx client's headers, so it is fixed
+        # at construction: make a new client to use another token.
+        if name == "token" and getattr(self, "_token_fixed", False):
+            raise AttributeError("CoreAPIClient.token is fixed at construction")
+        super().__setattr__(name, value)
 
     async def __aenter__(self) -> CoreAPIClient:
         return self

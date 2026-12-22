@@ -33,8 +33,13 @@ def _client_http_error() -> type[Exception]:
     python-pagerduty 6 is built on httpx and 7 on httpx2, whose errors do not
     derive from httpx's [opensrm-gqx0]; the dependency range allows both.
     """
-    library = pagerduty.api_client.Response.__module__.split(".")[0]
-    return importlib.import_module(library).HTTPError
+    try:
+        library = pagerduty.api_client.Response.__module__.split(".")[0]
+        error = importlib.import_module(library).HTTPError
+    except (AttributeError, ImportError):
+        # A release that moved Response: httpx.HTTPError is still caught.
+        return httpx.HTTPError
+    return error if isinstance(error, type) and issubclass(error, Exception) else httpx.HTTPError
 
 
 # Errors a request can raise, wrapped as PagerDutyProviderError.

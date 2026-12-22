@@ -269,6 +269,10 @@ async def test_whoami_on_a_core_without_it_passes_the_404_through(route) -> None
         pytest.param(" tok", id="leading-space"),
         pytest.param("tok\n", id="trailing-newline"),
         pytest.param("to k", id="inner-space"),
+        pytest.param("tök", id="non-ascii"),
+        pytest.param("a\x00b", id="nul"),
+        pytest.param("a\x7fb", id="del"),
+        pytest.param("a\tb", id="tab"),
     ],
 )
 def test_token_core_could_never_accept_is_refused_at_construction(token) -> None:
@@ -285,3 +289,25 @@ def test_token_from_the_environment_is_checked_too(monkeypatch) -> None:
 
 def test_token_is_not_in_the_repr() -> None:
     assert "tok-secret" not in repr(_client(token="tok-secret"))
+
+
+def test_token_cannot_be_changed_after_construction() -> None:
+    client = _client(token="tok-a")
+
+    with pytest.raises(AttributeError):
+        client.token = "tok-b"
+    assert client.token == "tok-a"
+
+
+async def test_auth_refusal_after_a_transient_error_is_typed(route) -> None:
+    answers = iter([httpx.Response(503, json={"error": "unavailable"})])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return next(answers, httpx.Response(401, json={"error": "unauthorized"}))
+
+    route(handler)
+    client = CoreAPIClient(base_url="http://core", max_retries=2, initial_backoff=0.0, token="tok")
+    async with client:
+        result = await client.whoami()
+
+    assert (result.status_code, result.unauthorized) == (401, True)
