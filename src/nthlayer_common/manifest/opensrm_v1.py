@@ -607,12 +607,11 @@ def _convert_dependencies(value: object, out: dict[str, Any], ctx: _Ctx) -> None
             ref = f"component:default/{name}"
         else:
             raise OpenSRMV1MigrationError(f"{path}.type must be one of service, database, cache, queue, external; got {dtype!r}")
+        # The ref kind is the whole of v1's type in v2 (AUTHORING 7.5): v2 has
+        # no dependency `type`, and nthlayer-generate reads a resource: ref as
+        # not an API since 7.0.4 (opensrm-fyo4.2). Writing it would also make
+        # the v2 parser warn on every converted manifest (opensrm-fyo4.1).
         entry: dict[str, Any] = {"service": ref}
-        if dtype != "service":
-            # The ref kind alone does not survive the v2 parser, which reads a
-            # missing type as 'api' (and nthlayer-generate would then emit API
-            # alerts for a database).
-            entry["type"] = dtype
         for dep_key in _keys("Dependency", path, dep, ctx):
             if dep_key != "expects":
                 continue  # service and type are already in the ref

@@ -347,7 +347,12 @@ a fourth directory walk** — three existed before this was shared
   auto-detects format from `apiVersion`. v1 resolves templates
   (missing → warning). v2 resolves templates (missing → parse error).
   Legacy emits `LegacyFormatWarning`. All parse failures wrapped in
-  `ManifestLoadError`.
+  `ManifestLoadError`. A v2 dependency that declares `type` emits
+  `DependencyTypeDeprecationWarning(UserWarning)` (fields `dependency`,
+  `declared_type`) and is still read: v2 has no such key, and the entity
+  ref kind carries it (AUTHORING 7.5; `resource:` for a database, cache
+  or queue). A later release refuses it (opensrm-fyo4.1, fyo4.3).
+  `convert_opensrm_v1_to_v2` writes only the ref kind.
 - `is_manifest_file(path) -> bool` — content-based (apiVersion, kind,
   or service+name+team+tier+type). True only for
   `ManifestFileKind.MANIFEST`.
