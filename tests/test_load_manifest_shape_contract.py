@@ -1088,10 +1088,10 @@ def _loads_since_ely6_labels(loaded_before: set[str]) -> set[str]:
 
 def _service_name_refused_since_xktw1(doc_ids: set[str]) -> set[str]:
     """The spec.service.name cells of *doc_ids* (those that load unmutated)
-    that opensrm-xktw.1 refuses: every wrong value that is not a non-empty string. The schema's
-    ServiceIdentity requires name as a string, and the parser no longer
-    falls back to metadata.name. Derived from the values and the rule, not
-    from what the parser does."""
+    that opensrm-xktw.1 refuses: every wrong value that is not a non-empty
+    string. The schema's ServiceIdentity requires name as a string, and the
+    parser no longer falls back to metadata.name. Derived from the values and
+    the rule, not from what the parser does."""
     return {
         f"{doc_id}:spec.service.name={kind}"
         for doc_id in doc_ids

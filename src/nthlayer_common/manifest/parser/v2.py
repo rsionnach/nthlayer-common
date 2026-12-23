@@ -18,6 +18,7 @@ from nthlayer_common.manifest.models import (
     DEFAULT_TRACE_EMITTER,
     V2_JUDGMENT_SLO_TYPES,
     V2_JUDGMENT_THRESHOLD_TYPES,
+    VALID_METRIC_TYPES,
     VALID_TRACE_EMITTERS,
     APIRef,
     BreachAction,
@@ -117,10 +118,6 @@ class DependencyTypeDeprecationWarning(UserWarning):
             f"{declared_type}' is still read for now and will be refused in a "
             f"later release."
         )
-
-
-# schema.json Instrumentation.required_metrics[].type, in the schema's order.
-METRIC_TYPES = ("counter", "gauge", "histogram", "summary")
 
 
 def _mapping(value: Any, what: str) -> dict[str, Any]:
@@ -1394,10 +1391,11 @@ def _parse_instrumentation(instr_data: dict[str, Any] | None) -> Instrumentation
                 f"{where}.name is required: a non-empty string, not {shape(metric_name)}."
             )
         metric_type = m.get("type")
-        if metric_type not in METRIC_TYPES:
+        if metric_type not in VALID_METRIC_TYPES:
+            found = repr(metric_type) if isinstance(metric_type, str) else shape(metric_type)
             raise OpenSRMV2ParseError(
-                f"{where}.type is required: one of {', '.join(METRIC_TYPES)}, "
-                f"not {metric_type!r}."
+                f"{where}.type is required: one of {', '.join(VALID_METRIC_TYPES)}, "
+                f"not {found}."
             )
         required_metrics.append(RequiredMetric(
             name=metric_name,
