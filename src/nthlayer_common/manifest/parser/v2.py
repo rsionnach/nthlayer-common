@@ -1309,8 +1309,7 @@ def _parse_dependencies(deps_data: list[dict[str, Any]]) -> list[Dependency]:
             raise OpenSRMV2ParseError(
                 f"Dependency {name!r}: v2 has no 'type' key (AUTHORING 7.5). "
                 f"The entity ref kind says what it is: resource: for a database, "
-                f"cache or queue, component: for a service. Remove "
-                f"'type: {dep_data['type']}'."
+                f"cache or queue, component: for a service. Remove its 'type' key."
             )
 
         # v2 has no criticality key (AUTHORING.md 4.7: "There is no

@@ -699,8 +699,9 @@ def test_the_criticality_departure_is_every_non_null_value_that_used_to_load():
 def test_the_availability_departure_is_every_non_percentage_that_used_to_load():
     """Not vacuous, and no wider than its rule: at each of the four
     positions every wrong value that loaded before but null, 0, 7 and 1.5
-    is refused (17: the 21 that loaded, the two recursive ones never did).
-    The overlay's replaced databases entry departs nowhere."""
+    is refused. 23 wrong values, of which 21 loaded (the two recursive ones
+    never did), less those four percentages: 17. The overlay's replaced
+    databases entry departs nowhere."""
     loaded_before = set(json.loads(LOADED_BEFORE.read_text())["loaded"])
     departed = collections.Counter(
         cell_id.rsplit("=", 1)[0] for cell_id in REFUSED_SINCE_NTKJ & loaded_before
@@ -733,7 +734,8 @@ def test_a_percentage_availability_loads_as_declared(value, loaded, tmp_path):
 
 
 # A quoted number is refused like any string: the legacy format writes a
-# YAML number, and the legacy target guard refuses strings too (opensrm-1lhl).
+# YAML number. Stricter, on purpose, than the legacy target guard, which
+# accepts a string spelling a number for compatibility (opensrm-1lhl).
 @pytest.mark.parametrize("value", [-0.01, 100.01, float("inf"), "99.95", True])
 def test_an_availability_outside_a_percentage_is_refused_by_position(value, tmp_path):
     document = copy.deepcopy(FULL)

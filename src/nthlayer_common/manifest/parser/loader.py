@@ -873,14 +873,18 @@ def _legacy_availability(value: Any, what: str) -> float | int | None:
     is a percentage for legacy and srm/v1 and a ratio for v2, and its
     readers convert by source format (nthlayer-generate's
     specs/contracts.py::_expected_ratio). A string is refused, a quoted
-    number included, as the legacy target guard refuses one (opensrm-1lhl).
-    Anything at all used to load, NaN, a string or a list included, and
-    reached those readers unchecked (opensrm-ntkj).
+    number included. That is stricter than the legacy target guard, which
+    accepts a string spelling a number because targets have always loaded
+    that way (opensrm-1lhl); this check is new, the format writes a number,
+    and no manifest in the workspace quotes an availability. Anything at
+    all used to load, NaN, a string or a list included, and reached those
+    readers unchecked (opensrm-ntkj).
     """
     if value is None:
         return None
-    found = _shape(value)
-    if not isinstance(value, bool) and isinstance(value, int | float):
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        found = repr(value) if isinstance(value, str) else _shape(value)
+    else:
         try:
             number = float(value)
         except OverflowError:
@@ -888,8 +892,6 @@ def _legacy_availability(value: Any, what: str) -> float | int | None:
         if math.isfinite(number) and 0 <= number <= 100:
             return value
         found = repr(value) if math.isfinite(number) else "a non-finite or unrepresentable number"
-    elif isinstance(value, str):
-        found = repr(value)
     raise ManifestLoadError(f"{what} must be a percentage from 0 to 100, not {found}")
 
 
