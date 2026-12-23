@@ -9,13 +9,14 @@ are none, and an error is the ErrorEnvelope {error, detail}.
 
 from __future__ import annotations
 
+import asyncio
+
 import httpx
 import pytest
 
 from nthlayer_common.api_client import (
     EVENT_KINDS,
     EVENTS_MAX_LIMIT,
-    EVENTS_MAX_WAIT,
     INVALID_EVENTS_PAGE,
     INVALID_LEASE_NAME,
     CoreAPIClient,
@@ -47,12 +48,24 @@ class FakeFeed:
 
 def _client(handler, **kw) -> CoreAPIClient:
     client = CoreAPIClient(base_url="http://core", max_retries=0, initial_backoff=0.0, **kw)
-    client._client = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://core")
+
+    async def yielding(request):
+        # MockTransport never suspends on its own, so a client stuck
+        # re-requesting would starve the event loop and _drain's bound.
+        await asyncio.sleep(0)
+        return handler(request)
+
+    client._client = httpx.AsyncClient(transport=httpx.MockTransport(yielding), base_url="http://core")
     return client
 
 
 async def _drain(it) -> list[dict]:
-    return [e async for e in it]
+    """Every row the iterator yields, bounded: a regression that loops
+    (a lost end-of-feed check, a follow with no wait) fails, never hangs."""
+    async def collect():
+        return [e async for e in it]
+
+    return await asyncio.wait_for(collect(), timeout=10)
 
 
 # -- get_events --------------------------------------------------------------
@@ -91,16 +104,24 @@ async def test_empty_kinds_is_refused_without_a_request():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("wait", [1, 25, EVENTS_MAX_WAIT, 300])
-async def test_a_long_poll_times_out_after_its_wait(wait):
+@pytest.mark.parametrize(("client_timeout", "wait", "expected"), [
+    # wait core honours (clamped to 30, paths_events.py) + a 10s margin...
+    (5.0, 1, 11.0),
+    (5.0, 25, 35.0),
+    (5.0, 30, 40.0),
+    (5.0, 300, 40.0),
+    # ...unless the client's own timeout is already longer.
+    (60.0, 1, 60.0),
+    (60.0, 30, 60.0),
+])
+async def test_a_long_poll_times_out_after_its_wait(client_timeout, wait, expected):
     """A 30s long-poll on the client's 30s default timeout would time out at
-    the moment core answers; the request gets longer than the wait core
-    honours (it clamps above 30)."""
+    the moment core answers; the request's read timeout is the wait core
+    honours plus a margin, never less than the client's own."""
     feed = FakeFeed([])
-    client = _client(feed, timeout=5.0)
+    client = _client(feed, timeout=client_timeout)
     await client.get_events(wait=wait)
-    read = feed.requests[0].extensions["timeout"]["read"]
-    assert read > min(wait, EVENTS_MAX_WAIT)
+    assert feed.requests[0].extensions["timeout"]["read"] == expected
     await client.close()
 
 
