@@ -4,6 +4,14 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [6.5.0](https://github.com/rsionnach/nthlayer-common/compare/v6.4.2...v6.5.0) (2026-12-23)
+
+
+### Features
+
+* change-feed iterator and named-lease client (opensrm-4m8e) ([8b4f470](https://github.com/rsionnach/nthlayer-common/commit/8b4f47045c65c8e44b40aea752c338fdd929493c))
+* deprecate v2 dependency type (opensrm-fyo4.1) ([8d6179e](https://github.com/rsionnach/nthlayer-common/commit/8d6179e6c6e340c5780d6e0eaec0b5aabe4f6b21))
+
 ## [6.4.2](https://github.com/rsionnach/nthlayer-common/compare/v6.4.1...v6.4.2) (2026-12-22)
 
 
