@@ -4,6 +4,15 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [6.5.1](https://github.com/rsionnach/nthlayer-common/compare/v6.5.0...v6.5.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* legacy dependency availability must be a percentage (opensrm-ntkj) ([edce743](https://github.com/rsionnach/nthlayer-common/commit/edce743774923928e49bcd01b79a86f8195d5538))
+* v2 refuses a dependency type key (opensrm-fyo4.3) ([6ac22a9](https://github.com/rsionnach/nthlayer-common/commit/6ac22a9d2715221baa8fb224bcd4251bd75dbd9b))
+* v2 refuses observability, a missing service name and untyped metrics (opensrm-xktw.1) ([688f96d](https://github.com/rsionnach/nthlayer-common/commit/688f96d8fc61c970d6f3b092007df1d219692bb9))
+
 ## [6.5.0](https://github.com/rsionnach/nthlayer-common/compare/v6.4.2...v6.5.0) (2026-12-23)
 
 
