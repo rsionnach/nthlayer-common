@@ -11,6 +11,7 @@ Usage:
 
 from __future__ import annotations
 
+import math
 import shlex
 import warnings
 from enum import StrEnum
@@ -856,9 +857,36 @@ def _legacy_dependency_slo(entry: dict[str, Any], what: str) -> DependencySLO | 
         return None
     slo = _legacy_mapping(entry["slo"], f"{what}.slo")
     return DependencySLO(
-        availability=slo.get("availability"),
+        availability=_legacy_availability(slo.get("availability"), f"{what}.slo.availability"),
         latency_p99=slo.get("latency_p99"),
     )
+
+
+def _legacy_availability(value: Any, what: str) -> float | int | None:
+    """A legacy dependency's availability as declared: None (undeclared), or
+    a finite number from 0 to 100, else ManifestLoadError naming *what*.
+
+    The legacy format writes it as a percentage (99.95), and it is kept as
+    one: ``DependencySLO.availability`` is a percentage for legacy and
+    srm/v1 and a ratio for v2, and its readers convert by source format
+    (nthlayer-generate's specs/contracts.py). Anything at all used to load,
+    NaN, a string or a list included, and reached those readers unchecked
+    (opensrm-ntkj).
+    """
+    if value is None:
+        return None
+    found = _shape(value)
+    if not isinstance(value, bool) and isinstance(value, int | float):
+        try:
+            number = float(value)
+        except OverflowError:
+            number = math.inf
+        if math.isfinite(number) and 0 <= number <= 100:
+            return value
+        found = repr(value) if math.isfinite(number) else "a non-finite or unrepresentable number"
+    elif isinstance(value, str):
+        found = repr(value)
+    raise ManifestLoadError(f"{what} must be a percentage from 0 to 100, not {found}")
 
 
 def _legacy_criticality(entry: dict[str, Any], what: str) -> DependencyCriticality | None:

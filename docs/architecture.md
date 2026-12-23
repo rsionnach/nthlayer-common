@@ -346,7 +346,11 @@ a fourth directory walk** — three existed before this was shared
   suppress_deprecation_warning?) -> ReliabilityManifest` —
   auto-detects format from `apiVersion`. v1 resolves templates
   (missing → warning). v2 resolves templates (missing → parse error).
-  Legacy emits `LegacyFormatWarning`. All parse failures wrapped in
+  Legacy emits `LegacyFormatWarning`; a legacy databases or upstream
+  entry's `slo.availability` must be null or a percentage, a finite
+  number from 0 to 100, kept as declared (`DependencySLO.availability` is
+  a percentage for legacy and srm/v1 and a ratio for v2; readers convert
+  by source format) [opensrm-ntkj]. All parse failures wrapped in
   `ManifestLoadError`. A v2 dependency that declares `type` is refused
   (`OpenSRMV2ParseError`, naming the dependency): v2 has no such key, and
   the entity ref kind carries it (AUTHORING 7.5; `resource:` for a
