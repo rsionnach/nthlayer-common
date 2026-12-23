@@ -385,3 +385,25 @@ async def test_a_name_the_route_cannot_carry_is_refused_unsent(name):
         (False, 0, INVALID_LEASE_NAME, {"name": name})] * 3
     assert seen == []
     await client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("wait", [0, -1])
+async def test_following_without_a_wait_is_refused_before_any_request(wait):
+    """follow=True with no long-poll wait would poll a drained feed in a
+    loop; it is refused up front instead (opensrm-4m8e edge-cases)."""
+    feed = FakeFeed([_event(1)])
+    client = _client(feed)
+    with pytest.raises(ValueError):
+        await _drain(client.iter_events(follow=True, wait=wait))
+    assert feed.requests == []
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_not_following_ignores_wait_zero():
+    feed = FakeFeed([_event(1), _event(2)])
+    client = _client(feed)
+    got = await _drain(client.iter_events(wait=0))
+    assert [e["seq"] for e in got] == [1, 2]
+    await client.close()

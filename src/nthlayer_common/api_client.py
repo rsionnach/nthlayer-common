@@ -701,7 +701,9 @@ class CoreAPIClient:
         With ``follow`` false (the default) it reads to the end of the feed
         and stops: a page with fewer rows than ``limit`` means there is no
         more for now. With ``follow`` true it never stops, long-polling
-        ``wait`` seconds whenever the feed is drained. Each row's ``seq`` is
+        ``wait`` seconds whenever the feed is drained, so ``wait`` must be
+        at least 1 (ValueError otherwise, before any request: with no wait a
+        drained feed would be polled in a loop). Each row's ``seq`` is
         the cursor to persist: resuming with ``after=<last seq handled>``
         skips nothing that core committed.
 
@@ -714,6 +716,8 @@ class CoreAPIClient:
         # Asked for as core will serve it: core clamps a larger limit
         # silently, and a page shorter than the limit asked for would then
         # read as the end of the feed.
+        if follow and wait < 1:
+            raise ValueError(f"iter_events(follow=True) needs wait >= 1, not {wait}")
         page_size = min(limit, EVENTS_MAX_LIMIT)
         cursor = after
         while True:
@@ -790,7 +794,8 @@ class CoreAPIClient:
     async def release_named_lease(self, name: str, holder: str) -> APIResult:
         """DELETE /leases/{name}?holder=: give the lease up. 200 released;
         404 ``not_found`` when no one holds it; 409 ``lease_held`` when
-        another holder does.
+        another holder does. A 404 also answers a release retried after its
+        response was lost, so read 404 as "not held", never as a failure.
 
         Does not raise; check result.ok and result.status_code.
         """

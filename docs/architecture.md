@@ -702,7 +702,7 @@ outside `asc`/`desc` is a ValueError, before any request.
   long-poll's request timeout is its wait plus a margin;
   `iter_events(*, after=0, kinds=None, follow=False, wait=30, limit=100)`
   — an async iterator over rows in `seq` order, to the feed's end or, with
-  `follow`, forever, asking for pages of at most `EVENTS_MAX_LIMIT` (1000,
+  `follow`, forever (which needs `wait >= 1`: ValueError otherwise), asking for pages of at most `EVENTS_MAX_LIMIT` (1000,
   core's silent cap) so a full page never reads as the end; it raises `CoreAPIError` (carrying the `APIResult`) on a
   failed call or a page that breaks the contract (`invalid_events_page`),
   the one method that raises) [opensrm-4m8e]; named leases, not the case
