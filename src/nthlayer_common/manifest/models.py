@@ -824,8 +824,14 @@ class RequiredMetric:
     """Required Prometheus metric (v2 spec §8)."""
 
     name: str
-    metric_type: str  # counter, histogram, gauge, summary
+    metric_type: str  # one of VALID_METRIC_TYPES
     labels: list[str] = field(default_factory=list)
+
+
+# required_metrics[].type values, in schema.json's order (v2 spec §8,
+# Instrumentation.required_metrics; opensrm-xktw.1). Not defaulted: the
+# v2 parser refuses an item without one.
+VALID_METRIC_TYPES = ("counter", "gauge", "histogram", "summary")
 
 
 # required_traces[].emitted_by values and default (OpenSRM Addendum A1 §8;

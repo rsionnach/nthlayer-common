@@ -18,6 +18,7 @@ from nthlayer_common.manifest.models import (
     DEFAULT_TRACE_EMITTER,
     V2_JUDGMENT_SLO_TYPES,
     V2_JUDGMENT_THRESHOLD_TYPES,
+    VALID_METRIC_TYPES,
     VALID_TRACE_EMITTERS,
     APIRef,
     BreachAction,
@@ -64,7 +65,6 @@ from nthlayer_common.manifest.parser._shapes import (
     require_mapping,
     shape,
 )
-from nthlayer_common.manifest.parser._shared import parse_observability
 from nthlayer_common.manifest.target_validation import (
     JUDGMENT_TARGET_FIELDS,
     judgment_promise,
@@ -118,6 +118,12 @@ class DependencyTypeDeprecationWarning(UserWarning):
             f"{declared_type}' is still read for now and will be refused in a "
             f"later release."
         )
+
+
+def _found(value: Any) -> str:
+    """What a refused value was, for an error message: a string quoted, so
+    '' reads as '', anything else by its shape."""
+    return repr(value) if isinstance(value, str) else shape(value)
 
 
 def _mapping(value: Any, what: str) -> dict[str, Any]:
@@ -270,7 +276,16 @@ def parse_opensrm_v2(
         raise OpenSRMV2ParseError(
             f"spec.service must be a mapping, got {type(service).__name__}."
         )
-    service_name = service.get("name") or name
+    # The schema's ServiceIdentity requires name; a template is merged in
+    # before this function runs, so a name it supplies is already here.
+    # metadata.name is no fallback: a manifest that loaded through it failed
+    # schema validation everywhere else (opensrm-xktw.1).
+    service_name = service.get("name")
+    if not isinstance(service_name, str) or not service_name:
+        raise OpenSRMV2ParseError(
+            "spec.service.name is required: a non-empty string, not "
+            f"{_found(service_name)}. metadata.name is not used in its place."
+        )
     description = service.get("description")
 
     # spec.service.type is a required first-class field (opensrm-6w9d).
@@ -373,8 +388,16 @@ def parse_opensrm_v2(
     # Parse outcomes (Missing Capabilities § 1) — business value mapping
     outcomes = _parse_outcomes(spec.get("outcomes"))
 
-    # Parse observability (non-standard but commonly included)
-    observability = parse_observability(spec.get("observability"), OpenSRMV2ParseError)
+    # v2 has no spec.observability: AUTHORING 7.1 maps v1's block to
+    # spec.instrumentation (metrics) or to nothing (dashboards, alerts,
+    # tracing). Refused rather than read, as ely6 and fyo4.3 refuse the
+    # other v1 keys v2 dropped (opensrm-xktw.1).
+    if "observability" in spec:
+        raise OpenSRMV2ParseError(
+            "spec.observability is not a v2 field (AUTHORING 7.1). Declare "
+            "required metrics and traces under spec.instrumentation, and put "
+            "dashboard or alert links in metadata.annotations."
+        )
 
     # Template ref (§9) — resolved before this function is called.
     # Store the original ref for provenance.
@@ -397,7 +420,7 @@ def parse_opensrm_v2(
         judgment_thresholds=judgment_thresholds,
         dependencies=dependencies,
         ownership=ownership,
-        observability=observability,
+        observability=None,
         contracts=contracts,
         instrumentation=instrumentation,
         outcomes=outcomes,
@@ -1359,16 +1382,31 @@ def _parse_instrumentation(instr_data: dict[str, Any] | None) -> Instrumentation
         return None
     instr_data = _mapping(instr_data, "spec.instrumentation")
 
+    # Each item is a mapping with name and type, as the schema requires;
+    # type is not defaulted, so a misspelt key cannot load as a counter
+    # (opensrm-xktw.1).
     required_metrics = []
-    for m in _iterable(
+    for index, m in enumerate(_iterable(
         instr_data.get("required_metrics", []), "spec.instrumentation.required_metrics"
-    ):
-        if isinstance(m, dict):
-            required_metrics.append(RequiredMetric(
-                name=m.get("name", ""),
-                metric_type=m.get("type", "counter"),
-                labels=m.get("labels", []),
-            ))
+    )):
+        where = f"spec.instrumentation.required_metrics[{index}]"
+        m = _mapping(m, where)
+        metric_name = m.get("name")
+        if not isinstance(metric_name, str) or not metric_name:
+            raise OpenSRMV2ParseError(
+                f"{where}.name is required: a non-empty string, not {_found(metric_name)}."
+            )
+        metric_type = m.get("type")
+        if metric_type not in VALID_METRIC_TYPES:
+            raise OpenSRMV2ParseError(
+                f"{where}.type is required: one of {', '.join(VALID_METRIC_TYPES)}, "
+                f"not {_found(metric_type)}."
+            )
+        required_metrics.append(RequiredMetric(
+            name=metric_name,
+            metric_type=metric_type,
+            labels=m.get("labels", []),
+        ))
 
     required_traces = []
     for t in _iterable(

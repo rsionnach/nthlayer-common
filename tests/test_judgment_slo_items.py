@@ -100,14 +100,16 @@ def test_the_example_covers_both_inline_cases():
     assert [item.get("service") for item in items] == [OWNER, None]
 
 
-def test_a_non_string_service_name_is_not_shown_as_the_item_s(tmp_path):
+def test_a_non_string_service_name_is_refused_before_the_items(tmp_path):
     """spec.service.name: 123 (unquoted, so an int) against an item's "123":
-    refused, and the message must not read '123' against '123'."""
+    refused at the name itself, which the schema's ServiceIdentity requires
+    to be a string (opensrm-xktw.1), so no message reads '123' against
+    '123'."""
     document = _ai_gate()
     document["spec"]["service"]["name"] = 123
     document["spec"]["judgment_slo"] = [{**_inline("reversal_rate"), "service": "123"}]
 
-    with pytest.raises(ManifestLoadError, match=r"names service '123', but this manifest is service 123\."):
+    with pytest.raises(ManifestLoadError, match=r"spec\.service\.name is required: a non-empty string"):
         load_manifest(_write(tmp_path, document))
 
 
@@ -152,16 +154,16 @@ def test_a_repeated_judgment_type_is_refused(tmp_path):
         load_manifest(_write(tmp_path, _with_items([first, second])))
 
 
-def test_spec_falls_back_to_metadata_name_for_the_owner(tmp_path):
-    """The parser's service name falls back to metadata.name; ownership and
-    naming use the same name, so an item naming it loads."""
+def test_a_missing_service_name_is_not_taken_from_metadata_name(tmp_path):
+    """The schema's ServiceIdentity requires name. metadata.name used to
+    stand in for it, and an item naming metadata.name loaded; since
+    opensrm-xktw.1 the manifest is refused even when the two would agree."""
     document = _ai_gate()
     del document["spec"]["service"]["name"]
     assert document["metadata"]["name"] == OWNER
 
-    manifest = load_manifest(_write(tmp_path, document))
-
-    assert manifest.get_judgment_slos()[0].name == f"{OWNER}-reversal_rate"
+    with pytest.raises(ManifestLoadError, match=r"spec\.service\.name is required"):
+        load_manifest(_write(tmp_path, document))
 
 
 # --- $ref items ----------------------------------------------------------------

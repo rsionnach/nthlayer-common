@@ -111,8 +111,8 @@ def _openslo(name: str, indicator_spec: dict[str, Any], objective: dict[str, Any
 # thresholdMetric, with ``timeWindow`` and the objective's ``op``, ``value``
 # and ``targetPercent``, as the second excerpt has them
 # (fixtures/openslo/slo-objectives-threshold-v1.md).
-# ``outcomes`` and ``observability`` are not in the schema; the parser
-# reads them.
+# ``outcomes`` is not in the schema yet (opensrm-xktw.2 declares it); the
+# parser reads it. ``observability`` is refused since opensrm-xktw.1.
 V2_FULL: dict[str, Any] = {
     "apiVersion": "opensrm.nthlayer.io/v2",
     "kind": "ServiceManifest",
@@ -201,14 +201,6 @@ V2_FULL: dict[str, Any] = {
             },
             "revenue": {"attribution": "direct", "signal": "orders_total"},
             "volume": {"estimated_daily_decisions": 1000, "peak_multiplier": 2.0},
-        },
-        "observability": {
-            "metrics_prefix": "checkout",
-            "logs_label": "app=checkout",
-            "traces_service": "checkout",
-            "prometheus_job": "checkout",
-            "grafana_url": "https://grafana.example.com",
-            "labels": {"env": "prod"},
         },
     },
 }
@@ -780,7 +772,7 @@ def test_the_inline_documents_reach_every_block(work):
     assert len(full.instrumentation.required_logs) == 1
     assert len(full.instrumentation.required_events) == 1
     assert full.outcomes.volume.peak_multiplier == 2.0
-    assert full.observability.prometheus_job == "checkout"
+    assert full.observability is None
     assert full.ownership.escalation == "payments-oncall"
 
     gate = _load(work / INLINE["v2-ai-gate-inline"][0])
@@ -1051,6 +1043,10 @@ _POSITIONS_REMOVED_BY_ELY6 = frozenset({"v2-full:spec.dependencies.0.criticality
 # opensrm-fyo4.3. Its type key went the same way: v2 has none (AUTHORING 7.5,
 # the ref kind carries it) and the parser now refuses it.
 _POSITIONS_REMOVED_BY_FYO43 = frozenset({"v2-full:spec.dependencies.0.type"})
+# opensrm-xktw.1. Its observability block went too: v2 has none (AUTHORING
+# 7.1 maps it to spec.instrumentation or to nothing) and the parser now
+# refuses it. Every position under the block, read from the baseline.
+_REMOVED_BLOCK_BY_XKTW1 = "v2-full:spec.observability"
 # The cells that load since ely6 in the v2 documents with no tier label.
 # Those documents are the five spec examples above, plus template-extension:
 # it is still refused unmutated for another reason, but its template's cells
@@ -1090,13 +1086,92 @@ def _loads_since_ely6_labels(loaded_before: set[str]) -> set[str]:
     return found
 
 
+def _service_name_refused_since_xktw1(doc_ids: set[str]) -> set[str]:
+    """The spec.service.name cells of *doc_ids* (those that load unmutated)
+    that opensrm-xktw.1 refuses: every wrong value that is not a non-empty
+    string. The schema's ServiceIdentity requires name as a string, and the
+    parser no longer falls back to metadata.name. Derived from the values and
+    the rule, not from what the parser does."""
+    return {
+        f"{doc_id}:spec.service.name={kind}"
+        for doc_id in doc_ids
+        # A document refused unmutated for another reason never loaded a
+        # cell, so it has none to lose.
+        if LOADS_UNMUTATED[doc_id]
+        for kind, value in WRONG_VALUES.items()
+        if not (isinstance(value, str) and value)
+        and f"{doc_id}:spec.service.name={kind}" in CELL_IDS
+    }
+
+
+# schema.json Instrumentation.required_metrics[].type.
+_METRIC_TYPES = ("counter", "gauge", "histogram", "summary")
+# No wrong value is a metric entry the schema accepts, so every wrong value
+# at a required_metrics item is refused (rule 4 below).
+assert not any(
+    isinstance(value, dict) and value.get("name") and value.get("type") in _METRIC_TYPES
+    for value in WRONG_VALUES.values()
+)
+
+
+def _refused_since_xktw1(loaded_before: set[str]) -> set[str]:
+    """The cells that loaded before and that opensrm-xktw.1 refuses, by the
+    schema's rules for the two positions it enforces (ServiceIdentity and
+    Instrumentation.required_metrics), not by what the parser does:
+
+    1. spec.service.name: anything but a non-empty string (no fallback to
+       metadata.name any more).
+    2. required_metrics itself: a non-empty value. Every one that loaded
+       before was an iterable whose items are not metric entries, which
+       the parser used to skip.
+    3. required_metrics[N].name: anything but a non-empty string.
+    4. required_metrics[N]: every wrong value (none is an entry, above).
+    5. required_metrics[N].type: anything outside the schema's enum.
+    """
+    found = set()
+    for cell in loaded_before:
+        position, kind = cell.rsplit("=", 1)
+        path = position.rsplit(":", 1)[1].split(".")
+        value = WRONG_VALUES[kind]
+        named = isinstance(value, str) and bool(value)
+        if path == ["spec", "service", "name"]:
+            refused = not named
+        elif path[:3] == ["spec", "instrumentation", "required_metrics"]:
+            if len(path) == 3:
+                refused = bool(value)
+            elif len(path) == 4:
+                refused = True
+            elif path[4] == "name":
+                refused = not named
+            elif path[4] == "type":
+                refused = value not in _METRIC_TYPES
+            else:
+                refused = False
+        else:
+            refused = False
+        if refused:
+            found.add(cell)
+    return found
+
+
 def test_what_loaded_before_still_loads_and_nothing_else_does(work):
     baseline = {
         f"{position}={kind}"
         for position, kinds in json.loads(LOADED_BEFORE.read_text()).items()
         for kind in kinds.split()
     }
-    removed_positions = _POSITIONS_REMOVED_BY_ELY6 | _POSITIONS_REMOVED_BY_FYO43
+    xktw1_positions = {
+        c.rsplit("=", 1)[0]
+        for c in baseline
+        if c.rsplit("=", 1)[0] == _REMOVED_BLOCK_BY_XKTW1
+        or c.startswith(_REMOVED_BLOCK_BY_XKTW1 + ".")
+    }
+    # The block, its six keys (metrics_prefix, logs_label, traces_service,
+    # prometheus_job, grafana_url, labels) and labels.env each loaded before.
+    assert len(xktw1_positions) == 8
+    removed_positions = (
+        _POSITIONS_REMOVED_BY_ELY6 | _POSITIONS_REMOVED_BY_FYO43 | xktw1_positions
+    )
     removed = {c for c in baseline if c.rsplit("=", 1)[0] in removed_positions}
     # Each removed position did load before: setting it aside is not vacuous.
     assert {c.rsplit("=", 1)[0] for c in removed} == removed_positions
@@ -1171,7 +1246,22 @@ def test_what_loaded_before_still_loads_and_nothing_else_does(work):
     assert len(inline_refused_since_8i66) == 23 + 21 + 23
     assert refused_since_8i66 <= loaded_before
     assert not inline_refused_since_8i66 & loads_now
-    assert len(loads_since_a742 | inline_refused_since_8i66) == LOADS_SINCE_A742_INLINE
+    # opensrm-xktw.1: spec.service.name no longer falls back to metadata.name.
+    # A falsy wrong value used to take the fallback, which named the service
+    # its inline items name, and so loaded; every wrong value is refused now.
+    # Truthy ones were already refused (they name no item's service).
+    service_name = "v2-ai-gate-inline:spec.service.name"
+    inline_refused_since_xktw1 = {
+        f"{service_name}={kind}" for kind, value in WRONG_VALUES.items() if not value
+    }
+    # none, zero, false, the empty string and the four empty containers.
+    assert len(inline_refused_since_xktw1) == 8
+    assert not inline_refused_since_xktw1 & loads_now
+    assert not loads_since_a742 & inline_refused_since_xktw1
+    assert (
+        len(loads_since_a742 | inline_refused_since_8i66 | inline_refused_since_xktw1)
+        == LOADS_SINCE_A742_INLINE
+    )
     assert not loads_since_a742 & inline_refused_since_8i66
 
     # opensrm-ely6: an absent tier label loads as standard.
@@ -1185,10 +1275,30 @@ def test_what_loaded_before_still_loads_and_nothing_else_does(work):
     loads_since_ely6_spec = {
         cell_id for cell_id in loads_now - loaded_before if _owner(cell_id) in untiered
     }
-    assert len(loads_since_ely6_spec) == LOADS_SINCE_ELY6_UNTIERED
+    # ely6 made these documents' spec.service.name cells load; xktw.1 refuses
+    # the ones that are not a non-empty string again.
+    untiered_refused_since_xktw1 = _service_name_refused_since_xktw1(untiered)
+    assert untiered_refused_since_xktw1
+    assert not untiered_refused_since_xktw1 & loads_now
+    assert not loads_since_ely6_spec & untiered_refused_since_xktw1
+    assert (
+        len(loads_since_ely6_spec | untiered_refused_since_xktw1)
+        == LOADS_SINCE_ELY6_UNTIERED
+    )
 
+    refused_since_xktw1 = _refused_since_xktw1(loaded_before)
+    # Each rule refuses something: the service name in every v2 document that
+    # loaded, and each required_metrics position in the three documents that
+    # declare metrics (v2-full, the migration example, the template).
+    assert {c.rsplit("=", 1)[0].rsplit(":", 1)[1] for c in refused_since_xktw1} >= {
+        "spec.service.name", "spec.instrumentation.required_metrics",
+        "spec.instrumentation.required_metrics.0",
+        "spec.instrumentation.required_metrics.0.name",
+        "spec.instrumentation.required_metrics.0.type",
+    }
     assert sorted(loaded_before - loads_now) == sorted(
         refused_since_f0co | refused_since_a742 | refused_since_wb6v | refused_since_8i66
+        | refused_since_xktw1
     )
     assert sorted(loads_now - loaded_before) == sorted(
         loads_since_a742 | loads_since_ely6_labels | loads_since_ely6_spec

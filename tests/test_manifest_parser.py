@@ -539,6 +539,91 @@ def test_v2_parser_handles_each_judgment_slo_type(
 # =============================================================================
 
 
+class TestV2RequiredByTheSchema:
+    """opensrm-xktw.1: the v2 parser holds three positions to what the spec
+    says rather than to what it used to accept. Fixtures from
+    spec/v2/schema.json (ServiceIdentity requires name; required_metrics
+    items require name and a type from counter|gauge|histogram|summary) and
+    AUTHORING 7.1 (v1's observability block has no v2 key)."""
+
+    @pytest.mark.parametrize("value", [{}, {"prometheus_job": "payments"}, None])
+    def test_observability_is_refused(self, v2_manifest_data, value):
+        v2_manifest_data["spec"]["observability"] = value
+        with pytest.raises(OpenSRMV2ParseError, match=r"spec\.observability is not a v2 field"):
+            parse_opensrm_v2(v2_manifest_data)
+
+    def test_without_observability_the_field_is_none(self, v2_manifest_data):
+        assert parse_opensrm_v2(v2_manifest_data).observability is None
+
+    @pytest.mark.parametrize("value", ["", None, 123, ["payment-service"], {"name": "x"}])
+    def test_a_service_name_that_is_not_a_non_empty_string_is_refused(
+        self, v2_manifest_data, value
+    ):
+        v2_manifest_data["spec"]["service"]["name"] = value
+        with pytest.raises(OpenSRMV2ParseError, match=r"spec\.service\.name is required"):
+            parse_opensrm_v2(v2_manifest_data)
+
+    def test_a_missing_service_name_does_not_fall_back_to_metadata_name(
+        self, v2_manifest_data
+    ):
+        del v2_manifest_data["spec"]["service"]["name"]
+        assert v2_manifest_data["metadata"]["name"] == "payment-service"
+        with pytest.raises(OpenSRMV2ParseError, match=r"spec\.service\.name is required"):
+            parse_opensrm_v2(v2_manifest_data)
+
+    def test_an_empty_name_is_quoted_in_the_refusal(self, v2_manifest_data):
+        v2_manifest_data["spec"]["service"]["name"] = ""
+        with pytest.raises(OpenSRMV2ParseError, match=r"a non-empty string, not ''\."):
+            parse_opensrm_v2(v2_manifest_data)
+
+    def test_the_declared_service_name_is_the_manifest_name(self, v2_manifest_data):
+        v2_manifest_data["metadata"]["name"] = "payments"
+        assert parse_opensrm_v2(v2_manifest_data).name == "payment-service"
+
+    @pytest.mark.parametrize(
+        ("item", "position"),
+        [
+            ("payments_total", r"required_metrics\[0\]"),
+            (None, r"required_metrics\[0\]"),
+            ({}, r"required_metrics\[0\]\.name"),
+            ({"type": "counter"}, r"required_metrics\[0\]\.name"),
+            ({"name": "", "type": "counter"}, r"required_metrics\[0\]\.name"),
+            ({"name": 7, "type": "counter"}, r"required_metrics\[0\]\.name"),
+            ({"name": "payments_total"}, r"required_metrics\[0\]\.type"),
+            ({"name": "payments_total", "type": "timer"}, r"required_metrics\[0\]\.type"),
+            ({"name": "payments_total", "type": "Counter"}, r"required_metrics\[0\]\.type"),
+        ],
+    )
+    def test_a_required_metric_the_schema_refuses_is_refused(
+        self, v2_manifest_data, item, position
+    ):
+        v2_manifest_data["spec"]["instrumentation"] = {"required_metrics": [item]}
+        with pytest.raises(OpenSRMV2ParseError, match=position):
+            parse_opensrm_v2(v2_manifest_data)
+
+    def test_a_later_bad_metric_is_named_by_its_index(self, v2_manifest_data):
+        v2_manifest_data["spec"]["instrumentation"] = {
+            "required_metrics": [
+                {"name": "payments_total", "type": "counter"},
+                {"name": "latency_seconds"},
+            ]
+        }
+        with pytest.raises(OpenSRMV2ParseError, match=r"required_metrics\[1\]\.type"):
+            parse_opensrm_v2(v2_manifest_data)
+
+    @pytest.mark.parametrize("metric_type", ["counter", "gauge", "histogram", "summary"])
+    def test_each_schema_metric_type_loads_as_declared(self, v2_manifest_data, metric_type):
+        v2_manifest_data["spec"]["instrumentation"] = {
+            "required_metrics": [
+                {"name": "payments_total", "type": metric_type, "labels": ["status"]}
+            ]
+        }
+        (metric,) = parse_opensrm_v2(v2_manifest_data).instrumentation.required_metrics
+        assert (metric.name, metric.metric_type, metric.labels) == (
+            "payments_total", metric_type, ["status"],
+        )
+
+
 class TestOpenSLOParser:
     def test_parse_inline_slo(self):
         slo_data = [
@@ -722,6 +807,33 @@ class TestLoader:
         assert m.instrumentation is not None
         assert len(m.instrumentation.required_metrics) == 1
         assert m.instrumentation.required_metrics[0].name == "from_template"
+
+    def test_a_service_name_the_template_supplies_is_kept(self, tmp_path):
+        """schema.json's TemplateServiceIdentity lets a template supply
+        spec.service.name (it is merged in before parse_opensrm_v2 checks
+        the name, opensrm-xktw.1), so a manifest that relies on it loads with
+        the template's name, not metadata.name."""
+        templates_dir = tmp_path / "templates"
+        templates_dir.mkdir()
+        (templates_dir / "base.yaml").write_text(yaml.dump({
+            "apiVersion": "opensrm.nthlayer.io/v2",
+            "kind": "ServiceManifestTemplate",
+            "metadata": {"name": "base"},
+            "spec": {"service": {"name": "from-template"}},
+        }))
+        manifest_file = tmp_path / "svc.yaml"
+        manifest_file.write_text(yaml.dump({
+            "apiVersion": "opensrm.nthlayer.io/v2",
+            "kind": "ServiceManifest",
+            "metadata": {"name": "svc", "labels": {"tier": "standard"}},
+            "spec": {
+                "owner": {"group": "group:default/team"},
+                "service": {"type": "api"},
+                "template": {"extends": "template:default/base"},
+            },
+        }))
+
+        assert load_manifest(manifest_file).name == "from-template"
 
     def test_openslo_ref_path_traversal_blocked(self, tmp_path):
         """$ref with ../ outside manifest dir must be rejected."""

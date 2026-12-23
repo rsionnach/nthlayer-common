@@ -358,6 +358,14 @@ a fourth directory walk** — three existed before this was shared
   `DependencyTypeDeprecationWarning(UserWarning)` (opensrm-fyo4.1); the
   class is no longer emitted but stays importable until the next major
   (opensrm-fyo4.3). `convert_opensrm_v1_to_v2` writes only the ref kind.
+  The v2 parser also refuses three shapes the schema or AUTHORING rule
+  out (opensrm-xktw.1; decision `v2-parser-schema-divergences.md`):
+  `spec.observability` (AUTHORING 7.1 maps it to `spec.instrumentation` or
+  to nothing; `ReliabilityManifest.observability` is None for v2), a
+  `spec.service.name` that is missing or not a non-empty string (no
+  fallback to `metadata.name`), and a `required_metrics` item that is not
+  a mapping or lacks `name` or a `type` from counter, gauge, histogram and
+  summary (no default to counter).
 - `is_manifest_file(path) -> bool` — content-based (apiVersion, kind,
   or service+name+team+tier+type). True only for
   `ManifestFileKind.MANIFEST`.
