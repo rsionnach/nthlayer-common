@@ -19,6 +19,7 @@ from nthlayer_common.api_client import (
     EVENTS_MAX_LIMIT,
     INVALID_EVENTS_PAGE,
     INVALID_LEASE_NAME,
+    NO_KINDS,
     CoreAPIClient,
     CoreAPIError,
 )
@@ -98,7 +99,7 @@ async def test_empty_kinds_is_refused_without_a_request():
     feed = FakeFeed([])
     client = _client(feed)
     result = await client.get_events(kinds=[])
-    assert (result.ok, result.status_code, result.error) == (False, 0, "no_kinds")
+    assert (result.ok, result.status_code, result.error) == (False, 0, NO_KINDS)
     assert feed.requests == []
     await client.close()
 

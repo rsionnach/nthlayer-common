@@ -70,14 +70,16 @@ class APIResult:
 
 # GET /events, the change feed (core's OpenAPI ``getEvents``, opensrm-8fn6).
 EVENT_KINDS: frozenset[str] = frozenset({"verdict", "assessment", "case"})
-# Core clamps ``wait`` above this silently; a long-poll is given this much
-# longer than its wait before the request times out, so the server's answer
-# at the end of the wait always arrives first.
+# Core clamps ``wait`` above this silently.
 EVENTS_MAX_WAIT = 30
 # Core clamps ``limit`` above this silently, so a page never holds more.
 EVENTS_MAX_LIMIT = 1000
+# Seconds a long-poll's request timeout exceeds the wait core honours, so the
+# server's answer at the end of the wait always arrives first.
 _LONG_POLL_MARGIN = 10.0
 INVALID_EVENTS_PAGE = "invalid_events_page"
+# get_events with an empty ``kinds`` list: refused without a request.
+NO_KINDS = "no_kinds"
 # A lease name core's /leases/{name} route cannot carry: empty, "." or "..",
 # or with a "/" (decoded before routing even when quoted, so core answers its
 # routing 404, which reads like "no one holds it"). Refused without a request.
@@ -96,7 +98,10 @@ class CoreAPIError(Exception):
 
     def __init__(self, result: APIResult) -> None:
         self.result = result
-        super().__init__(f"core call failed: {result.error} (status {result.status_code})")
+        message = f"core call failed: {result.error} (status {result.status_code})"
+        if result.detail is not None:
+            message += f": {result.detail}"
+        super().__init__(message)
 
 
 def _events_page_problem(body: Any, after: int) -> str | None:
@@ -677,7 +682,7 @@ class CoreAPIClient:
         Does not raise; check result.ok and result.status_code.
         """
         if kinds is not None and not kinds:
-            return APIResult(ok=False, status_code=0, error="no_kinds")
+            return APIResult(ok=False, status_code=0, error=NO_KINDS)
         params: list[tuple[str, str]] = [
             ("after", str(after)), ("wait", str(wait)), ("limit", str(limit)),
         ]
@@ -713,11 +718,11 @@ class CoreAPIClient:
         ends silently on an error: a consumer that stopped quietly would
         read as one with nothing to do.
         """
+        if follow and wait < 1:
+            raise ValueError(f"iter_events(follow=True) needs wait >= 1, not {wait}")
         # Asked for as core will serve it: core clamps a larger limit
         # silently, and a page shorter than the limit asked for would then
         # read as the end of the feed.
-        if follow and wait < 1:
-            raise ValueError(f"iter_events(follow=True) needs wait >= 1, not {wait}")
         page_size = min(limit, EVENTS_MAX_LIMIT)
         cursor = after
         while True:
