@@ -571,6 +571,11 @@ class TestV2RequiredByTheSchema:
         with pytest.raises(OpenSRMV2ParseError, match=r"spec\.service\.name is required"):
             parse_opensrm_v2(v2_manifest_data)
 
+    def test_an_empty_name_is_quoted_in_the_refusal(self, v2_manifest_data):
+        v2_manifest_data["spec"]["service"]["name"] = ""
+        with pytest.raises(OpenSRMV2ParseError, match=r"a non-empty string, not ''\."):
+            parse_opensrm_v2(v2_manifest_data)
+
     def test_the_declared_service_name_is_the_manifest_name(self, v2_manifest_data):
         v2_manifest_data["metadata"]["name"] = "payments"
         assert parse_opensrm_v2(v2_manifest_data).name == "payment-service"

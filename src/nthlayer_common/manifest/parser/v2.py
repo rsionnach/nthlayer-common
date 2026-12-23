@@ -120,6 +120,12 @@ class DependencyTypeDeprecationWarning(UserWarning):
         )
 
 
+def _found(value: Any) -> str:
+    """What a refused value was, for an error message: a string quoted, so
+    '' reads as '', anything else by its shape."""
+    return repr(value) if isinstance(value, str) else shape(value)
+
+
 def _mapping(value: Any, what: str) -> dict[str, Any]:
     """*value* if it is a mapping, else OpenSRMV2ParseError naming *what*.
 
@@ -278,7 +284,7 @@ def parse_opensrm_v2(
     if not isinstance(service_name, str) or not service_name:
         raise OpenSRMV2ParseError(
             "spec.service.name is required: a non-empty string, not "
-            f"{shape(service_name)}. metadata.name is not used in its place."
+            f"{_found(service_name)}. metadata.name is not used in its place."
         )
     description = service.get("description")
 
@@ -1388,14 +1394,13 @@ def _parse_instrumentation(instr_data: dict[str, Any] | None) -> Instrumentation
         metric_name = m.get("name")
         if not isinstance(metric_name, str) or not metric_name:
             raise OpenSRMV2ParseError(
-                f"{where}.name is required: a non-empty string, not {shape(metric_name)}."
+                f"{where}.name is required: a non-empty string, not {_found(metric_name)}."
             )
         metric_type = m.get("type")
         if metric_type not in VALID_METRIC_TYPES:
-            found = repr(metric_type) if isinstance(metric_type, str) else shape(metric_type)
             raise OpenSRMV2ParseError(
                 f"{where}.type is required: one of {', '.join(VALID_METRIC_TYPES)}, "
-                f"not {found}."
+                f"not {_found(metric_type)}."
             )
         required_metrics.append(RequiredMetric(
             name=metric_name,
