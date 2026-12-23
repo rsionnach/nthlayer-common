@@ -74,11 +74,13 @@ EVENT_KINDS: frozenset[str] = frozenset({"verdict", "assessment", "case"})
 # longer than its wait before the request times out, so the server's answer
 # at the end of the wait always arrives first.
 EVENTS_MAX_WAIT = 30
+# Core clamps ``limit`` above this silently, so a page never holds more.
+EVENTS_MAX_LIMIT = 1000
 _LONG_POLL_MARGIN = 10.0
 INVALID_EVENTS_PAGE = "invalid_events_page"
-# A lease name core's /leases/{name} route cannot carry: empty, or with a
-# "/" (decoded before routing even when quoted, so core answers its routing
-# 404, which reads like "no one holds it"). Refused without a request.
+# A lease name core's /leases/{name} route cannot carry: empty, "." or "..",
+# or with a "/" (decoded before routing even when quoted, so core answers its
+# routing 404, which reads like "no one holds it"). Refused without a request.
 INVALID_LEASE_NAME = "invalid_lease_name"
 
 
@@ -709,10 +711,14 @@ class CoreAPIClient:
         ends silently on an error: a consumer that stopped quietly would
         read as one with nothing to do.
         """
+        # Asked for as core will serve it: core clamps a larger limit
+        # silently, and a page shorter than the limit asked for would then
+        # read as the end of the feed.
+        page_size = min(limit, EVENTS_MAX_LIMIT)
         cursor = after
         while True:
             result = await self.get_events(
-                after=cursor, kinds=kinds, wait=wait if follow else 0, limit=limit,
+                after=cursor, kinds=kinds, wait=wait if follow else 0, limit=page_size,
             )
             if not result.ok:
                 raise CoreAPIError(result)
@@ -727,21 +733,23 @@ class CoreAPIClient:
             for event in events:
                 yield event
             cursor = result.data["next"]
-            if not follow and len(events) < limit:
+            if not follow and len(events) < page_size:
                 return
 
     # -- Named leases (POST/GET/DELETE /leases/{name}, opensrm-s85o) --
     #
     # One holder per name, expiring ttl_seconds after its latest renewal by
     # core's clock. Not the case lease (acquire_lease / release_lease). A
-    # name that is empty or holds a "/" is refused without a request
+    # name that is empty, "." or "..", or holds a "/" is refused without a request
     # (``error="invalid_lease_name"``, status 0): core could only answer it
     # with a routing 404, which a caller of get_named_lease would read as
     # "no one holds it".
 
     @staticmethod
     def _lease_path(name: str) -> str | None:
-        if not name or "/" in name:
+        # "." and ".." are dot segments: the URL is normalised to /leases or
+        # /, which core also answers with a routing 404.
+        if not name or "/" in name or name in (".", ".."):
             return None
         return f"/leases/{quote(name, safe='')}"
 

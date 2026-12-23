@@ -14,6 +14,7 @@ import pytest
 
 from nthlayer_common.api_client import (
     EVENT_KINDS,
+    EVENTS_MAX_LIMIT,
     EVENTS_MAX_WAIT,
     INVALID_EVENTS_PAGE,
     INVALID_LEASE_NAME,
@@ -28,7 +29,8 @@ def _event(seq: int, kind: str = "verdict") -> dict:
 
 
 class FakeFeed:
-    """GET /events over a fixed list of rows, honouring after, kinds and limit."""
+    """GET /events over a fixed list of rows, honouring after, kinds and limit,
+    which it clamps to 1000 silently as core does (paths_events.py)."""
 
     def __init__(self, rows: list[dict]) -> None:
         self.rows = rows
@@ -37,7 +39,7 @@ class FakeFeed:
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         q = request.url.params
-        after, limit = int(q["after"]), int(q["limit"])
+        after, limit = int(q["after"]), min(int(q["limit"]), EVENTS_MAX_LIMIT)
         kinds = set(q.get_list("kinds")) or EVENT_KINDS
         page = [r for r in self.rows if r["seq"] > after and r["kind"] in kinds][:limit]
         return httpx.Response(200, json={"events": page, "next": page[-1]["seq"] if page else after})
@@ -134,6 +136,19 @@ async def test_iter_events_on_a_full_last_page_reads_one_empty_page_then_stops()
     got = await _drain(client.iter_events(limit=2))
     assert [e["seq"] for e in got] == [1, 2, 3, 4]
     assert [r.url.params["after"] for r in feed.requests] == ["0", "2", "4"]
+    await client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limit", [EVENTS_MAX_LIMIT + 1, 2000, 10**6])
+async def test_a_limit_above_cores_cap_still_reads_the_whole_feed(limit):
+    """Core clamps limit above 1000 silently, so a full page of 1000 rows must
+    not read as the end of the feed for a caller that asked for more."""
+    feed = FakeFeed([_event(s) for s in range(1, 2501)])
+    client = _client(feed)
+    got = await _drain(client.iter_events(limit=limit))
+    assert [e["seq"] for e in got] == list(range(1, 2501))
+    assert [r.url.params["limit"] for r in feed.requests] == [str(EVENTS_MAX_LIMIT)] * 3
     await client.close()
 
 
@@ -349,7 +364,7 @@ async def test_release_named_lease_sends_its_holder(status, body):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("name", ["", "a/b", "/", "respond/"])
+@pytest.mark.parametrize("name", ["", "a/b", "/", "respond/", ".", ".."])
 async def test_a_name_the_route_cannot_carry_is_refused_unsent(name):
     """Core decodes %2F before routing, so a name with "/" reaches no route
     and gets the router's 404, which get_named_lease's caller would read as
