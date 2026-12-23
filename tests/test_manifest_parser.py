@@ -8,7 +8,6 @@ import yaml
 
 from nthlayer_common.manifest import (
     Dependency,
-    DependencyTypeDeprecationWarning,
     ManifestLoadError,
     OpenSRMParseError,
     OpenSRMV2ParseError,
@@ -332,36 +331,32 @@ class TestV2Parser:
 
     # opensrm/spec/v2/AUTHORING.md 7.5: "`type: database` is carried by the
     # entity ref kind"; the schema's Dependency defines no type key. Any value
-    # written is warned on and still read, until opensrm-fyo4.3 refuses it
-    # (opensrm-fyo4.1). The values include v1's four, the parser's own
-    # default and two nothing ever accepted.
+    # written is refused, as criticality is (opensrm-fyo4.3; warned on in
+    # 6.5.0 under opensrm-fyo4.1). The values include v1's four, the parser's
+    # own default and two nothing ever accepted.
     @pytest.mark.parametrize("value", ["database", "cache", "queue", "external", "api", "bogus", None])
-    def test_dependency_type_key_warns_and_is_still_read(self, v2_manifest_data, value):
+    def test_dependency_type_key_is_refused(self, v2_manifest_data, value):
         v2_manifest_data["spec"]["dependencies"][0]["type"] = value
-        with pytest.warns(DependencyTypeDeprecationWarning) as caught:
-            m = parse_opensrm_v2(v2_manifest_data)
-        deprecations = [w.message for w in caught if w.category is DependencyTypeDeprecationWarning]
-        assert [(w.dependency, w.declared_type) for w in deprecations] == [("fraud-detect", value)]
-        assert m.dependencies[0].type == value
+        with pytest.raises(OpenSRMV2ParseError, match="'fraud-detect'.*no 'type' key"):
+            parse_opensrm_v2(v2_manifest_data)
 
-    def test_dependency_without_type_does_not_warn(self, v2_manifest_data):
+    def test_a_later_typed_dependency_is_refused_by_name(self, v2_manifest_data):
+        deps = v2_manifest_data["spec"]["dependencies"]
+        deps.append({"service": "component:default/ledger"})
+        deps.append({"service": "resource:default/orders-db", "type": "database"})
+        with pytest.raises(OpenSRMV2ParseError, match="'orders-db'.*no 'type' key"):
+            parse_opensrm_v2(v2_manifest_data)
+
+    def test_dependency_without_type_loads_as_api_with_no_warning(self, v2_manifest_data):
         assert "type" not in v2_manifest_data["spec"]["dependencies"][0]
         with warnings.catch_warnings():
-            warnings.simplefilter("error", DependencyTypeDeprecationWarning)
+            warnings.simplefilter("error")
             m = parse_opensrm_v2(v2_manifest_data)
         assert m.dependencies[0].type == "api"
 
-    def test_each_typed_dependency_warns_once(self, v2_manifest_data):
-        deps = v2_manifest_data["spec"]["dependencies"]
-        deps[0]["type"] = "api"
-        deps.append({"service": "resource:default/orders-db", "type": "database"})
-        deps.append({"service": "component:default/ledger"})
-        with pytest.warns(DependencyTypeDeprecationWarning) as caught:
-            parse_opensrm_v2(v2_manifest_data)
-        named = [w.message.dependency for w in caught if w.category is DependencyTypeDeprecationWarning]
-        assert named == ["fraud-detect", "orders-db"]
-
-    def test_dependency_type_warning_is_public_and_a_user_warning(self):
+    def test_dependency_type_warning_stays_public_and_a_user_warning(self):
+        """No longer emitted, but still importable until the next major
+        (hard rule 3: a consumer filtering it must not break)."""
         import nthlayer_common.manifest as manifest
 
         assert "DependencyTypeDeprecationWarning" in manifest.__all__
