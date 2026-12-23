@@ -866,12 +866,16 @@ def _legacy_availability(value: Any, what: str) -> float | int | None:
     """A legacy dependency's availability as declared: None (undeclared), or
     a finite number from 0 to 100, else ManifestLoadError naming *what*.
 
-    The legacy format writes it as a percentage (99.95), and it is kept as
-    one: ``DependencySLO.availability`` is a percentage for legacy and
-    srm/v1 and a ratio for v2, and its readers convert by source format
-    (nthlayer-generate's specs/contracts.py). Anything at all used to load,
-    NaN, a string or a list included, and reached those readers unchecked
-    (opensrm-ntkj).
+    The legacy format writes it as a percentage, a YAML number (99.95;
+    nthlayer-generate's docs-site concepts/contracts.md and
+    reference/service-yaml.md write a dependency's ``slo.availability`` as
+    99.9 and 99.99), and it is kept as one: ``DependencySLO.availability``
+    is a percentage for legacy and srm/v1 and a ratio for v2, and its
+    readers convert by source format (nthlayer-generate's
+    specs/contracts.py::_expected_ratio). A string is refused, a quoted
+    number included, as the legacy target guard refuses one (opensrm-1lhl).
+    Anything at all used to load, NaN, a string or a list included, and
+    reached those readers unchecked (opensrm-ntkj).
     """
     if value is None:
         return None

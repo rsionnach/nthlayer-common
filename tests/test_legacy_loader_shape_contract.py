@@ -732,6 +732,8 @@ def test_a_percentage_availability_loads_as_declared(value, loaded, tmp_path):
     assert orders_db.slo.availability == loaded
 
 
+# A quoted number is refused like any string: the legacy format writes a
+# YAML number, and the legacy target guard refuses strings too (opensrm-1lhl).
 @pytest.mark.parametrize("value", [-0.01, 100.01, float("inf"), "99.95", True])
 def test_an_availability_outside_a_percentage_is_refused_by_position(value, tmp_path):
     document = copy.deepcopy(FULL)
