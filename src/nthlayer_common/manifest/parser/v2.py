@@ -8,6 +8,7 @@ Template inheritance resolved at parse time.
 
 from __future__ import annotations
 
+import warnings
 from pathlib import Path
 from typing import Any, cast
 
@@ -90,6 +91,31 @@ DEFAULT_V2_TIER = "standard"
 
 class OpenSRMV2ParseError(Exception):
     """Error parsing OpenSRM v2 manifest."""
+
+
+class DependencyTypeDeprecationWarning(UserWarning):
+    """A v2 dependency declares ``type``, which v2 does not have.
+
+    AUTHORING 7.5: "``type: database`` is carried by the entity ref kind
+    (``resource:`` rather than ``component:``)", and the v2 schema's
+    ``Dependency`` has no ``type`` property. The parser still reads the key
+    into ``Dependency.type`` for now; a later release refuses it, as
+    ``criticality`` is refused (opensrm-fyo4.1, opensrm-fyo4.3).
+
+    ``dependency`` is the dependency's name and ``declared_type`` the value
+    written, so a caller can act on the warning without reading its text.
+    """
+
+    def __init__(self, dependency: str, declared_type: object) -> None:
+        self.dependency = dependency
+        self.declared_type = declared_type
+        super().__init__(
+            f"Dependency {dependency!r}: v2 has no 'type' key (AUTHORING 7.5); "
+            f"the entity ref kind says what it is (resource: for a database, "
+            f"cache or queue, component: for a service). 'type: "
+            f"{declared_type}' is still read for now and will be refused in a "
+            f"later release."
+        )
 
 
 def _mapping(value: Any, what: str) -> dict[str, Any]:
@@ -1273,8 +1299,15 @@ def _parse_dependencies(deps_data: list[dict[str, Any]]) -> list[Dependency]:
                 latency_p99=dep_data.get("expected_latency_p99"),
             )
 
-        # Infer type from context
+        # Deprecated: v2 has no dependency `type` (AUTHORING 7.5; the ref
+        # kind carries it). Still read, so a manifest that declares it keeps
+        # its parsed type until the key is refused (opensrm-fyo4.3).
         dep_type = dep_data.get("type", "api")
+        if "type" in dep_data:
+            warnings.warn(
+                DependencyTypeDeprecationWarning(name, dep_data["type"]),
+                stacklevel=2,
+            )
 
         # v2 has no criticality key (AUTHORING.md 4.7: "There is no
         # `critical:` flag in v2"; `fallback` says what happens when the

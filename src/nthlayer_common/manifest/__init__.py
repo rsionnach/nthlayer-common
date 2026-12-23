@@ -118,6 +118,7 @@ from nthlayer_common.manifest.parser.loader import (
 )
 from nthlayer_common.manifest.parser.v1 import OpenSRMParseError
 from nthlayer_common.manifest.parser.v2 import (
+    DependencyTypeDeprecationWarning,
     OpenSRMV2ParseError,
     threshold_from_v2_entry,
 )
@@ -146,6 +147,7 @@ __all__ = [
     "ManifestFileKind",
     "extract_declared_dependencies",
     "ManifestLoadError",
+    "DependencyTypeDeprecationWarning",
     "LegacyFormatWarning",
     "OpenSLOParseError",
     "OpenSRMParseError",

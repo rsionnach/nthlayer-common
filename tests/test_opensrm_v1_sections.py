@@ -4,11 +4,13 @@ AUTHORING.md §7.2 (ownership → owner + annotations), §7.4 (contract →
 contracts), §7.5 (dependencies), §7.6 (homeless blocks).
 """
 import json
+import warnings
 
 import jsonschema
 import pytest
 from conftest import opensrm_spec_dir
 
+from nthlayer_common.manifest import DependencyTypeDeprecationWarning
 from nthlayer_common.manifest.opensrm_v1 import (
     _SPEC_HANDLERS,
     OpenSRMV1MigrationError,
@@ -66,9 +68,9 @@ def test_dependency_ref_kind_follows_the_v1_type(dtype, ref):
     if dtype:
         dep["type"] = dtype
     r = convert_opensrm_v1_to_v2(_v1(dependencies=[dep]))
+    # The ref kind is all of v1's type that v2 keeps (AUTHORING 7.5); v2 has
+    # no dependency `type` (opensrm-fyo4.1).
     expected = {"service": ref, "expected_availability": 0.9995, "expected_latency_p99": "20ms"}
-    if dtype not in (None, "service"):
-        expected["type"] = dtype  # see test_dependency_type_survives_into_the_parsed_dependency
     assert r.manifest["spec"]["dependencies"] == [expected]
     parse_opensrm_v2(r.manifest)
 
@@ -215,19 +217,26 @@ def test_an_abandoned_section_walk_fails_loudly(monkeypatch, handler):
         convert_opensrm_v1_to_v2(_v1(instrumentation={"events": {"decision": "d", "reversal": "r"}, "attributes": {}}))
 
 
-@pytest.mark.parametrize("dtype, parsed", [
-    ("database", "database"), ("cache", "cache"), ("queue", "queue"),
-    ("external", "external"), ("service", "api"), (None, "api"),
+@pytest.mark.parametrize("dtype, kind", [
+    ("database", "resource"), ("cache", "resource"), ("queue", "resource"),
+    ("external", "component"), ("service", "component"), (None, "component"),
 ])
-def test_dependency_type_survives_into_the_parsed_dependency(dtype, parsed):
-    """common's v2 parser reads a missing dependency type as 'api', which
-    nthlayer-generate would turn into API alerts for a database."""
+def test_converted_dependency_carries_its_kind_in_the_ref_only(dtype, kind):
+    """v2 has no dependency `type`; the entity ref kind says what it is
+    (AUTHORING 7.5). The converted manifest validates against the v2 schema
+    and parses with no DependencyTypeDeprecationWarning, so a database
+    reaches consumers as `type` 'api' with a resource: ref, which
+    nthlayer-generate 7.0.4 reads as not an API (opensrm-fyo4.2). This test
+    pinned the opposite until opensrm-fyo4.1."""
     dep = {"service": "postgresql"}
     if dtype:
         dep["type"] = dtype
     r = convert_opensrm_v1_to_v2(_v1(dependencies=[dep]))
     (entry,) = r.manifest["spec"]["dependencies"]
-    assert ("type" in entry) == (dtype not in (None, "service"))
-    (parsed_dep,) = parse_opensrm_v2(r.manifest).dependencies
-    assert parsed_dep.type == parsed
+    assert "type" not in entry
     jsonschema.validate(r.manifest, json.loads(V2_SCHEMA.read_text()))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DependencyTypeDeprecationWarning)
+        (parsed_dep,) = parse_opensrm_v2(r.manifest).dependencies
+    assert parsed_dep.type == "api"
+    assert parsed_dep.service_ref.partition(":")[0] == kind
