@@ -803,6 +803,33 @@ class TestLoader:
         assert len(m.instrumentation.required_metrics) == 1
         assert m.instrumentation.required_metrics[0].name == "from_template"
 
+    def test_a_service_name_the_template_supplies_is_kept(self, tmp_path):
+        """schema.json's TemplateServiceIdentity lets a template supply
+        spec.service.name (it is merged in before parse_opensrm_v2 checks
+        the name, opensrm-xktw.1), so a manifest that relies on it loads with
+        the template's name, not metadata.name."""
+        templates_dir = tmp_path / "templates"
+        templates_dir.mkdir()
+        (templates_dir / "base.yaml").write_text(yaml.dump({
+            "apiVersion": "opensrm.nthlayer.io/v2",
+            "kind": "ServiceManifestTemplate",
+            "metadata": {"name": "base"},
+            "spec": {"service": {"name": "from-template"}},
+        }))
+        manifest_file = tmp_path / "svc.yaml"
+        manifest_file.write_text(yaml.dump({
+            "apiVersion": "opensrm.nthlayer.io/v2",
+            "kind": "ServiceManifest",
+            "metadata": {"name": "svc", "labels": {"tier": "standard"}},
+            "spec": {
+                "owner": {"group": "group:default/team"},
+                "service": {"type": "api"},
+                "template": {"extends": "template:default/base"},
+            },
+        }))
+
+        assert load_manifest(manifest_file).name == "from-template"
+
     def test_openslo_ref_path_traversal_blocked(self, tmp_path):
         """$ref with ../ outside manifest dir must be rejected."""
         from nthlayer_common.manifest.openslo.parser import OpenSLOParseError as OError
