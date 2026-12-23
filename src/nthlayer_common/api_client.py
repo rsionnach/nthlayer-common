@@ -11,8 +11,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any, Literal, get_args
+from urllib.parse import quote
 
 import httpx
 
@@ -64,6 +66,70 @@ class APIResult:
     def forbidden(self) -> bool:
         """Core knows the caller, but its roles do not allow the route (403)."""
         return self.error == FORBIDDEN
+
+
+# GET /events, the change feed (core's OpenAPI ``getEvents``, opensrm-8fn6).
+EVENT_KINDS: frozenset[str] = frozenset({"verdict", "assessment", "case"})
+# Core clamps ``wait`` above this silently.
+EVENTS_MAX_WAIT = 30
+# Core clamps ``limit`` above this silently, so a page never holds more.
+EVENTS_MAX_LIMIT = 1000
+# Seconds a long-poll's request timeout exceeds the wait core honours, so the
+# server's answer at the end of the wait always arrives first.
+_LONG_POLL_MARGIN = 10.0
+INVALID_EVENTS_PAGE = "invalid_events_page"
+# get_events with an empty ``kinds`` list: refused without a request.
+NO_KINDS = "no_kinds"
+# A lease name core's /leases/{name} route cannot carry: empty, "." or "..",
+# or with a "/" (decoded before routing even when quoted, so core answers its
+# routing 404, which reads like "no one holds it"). Refused without a request.
+INVALID_LEASE_NAME = "invalid_lease_name"
+
+
+class CoreAPIError(Exception):
+    """A core call failed where no :class:`APIResult` can be returned.
+
+    Raised only by :meth:`CoreAPIClient.iter_events`, which yields events and
+    so has no result to hand back: a failed call or a page that breaks the
+    feed's contract ends the iteration with this, never silently. ``result``
+    is the call's :class:`APIResult` (``error`` is ``invalid_events_page``
+    for a malformed page, with what was wrong in ``detail``).
+    """
+
+    def __init__(self, result: APIResult) -> None:
+        self.result = result
+        message = f"core call failed: {result.error} (status {result.status_code})"
+        if result.detail is not None:
+            message += f": {result.detail}"
+        super().__init__(message)
+
+
+def _events_page_problem(body: Any, after: int) -> str | None:
+    """Why *body* is not a GET /events page read after *after*, or None.
+
+    The contract: ``events`` a list of objects with integer ``seq`` greater
+    than ``after``, strictly increasing; ``next`` an integer, the last
+    row's seq, or ``after`` when there are none. A cursor that a page cannot
+    advance would loop, and one it moves backwards would re-deliver.
+    """
+    if not isinstance(body, dict):
+        return "body is not an object"
+    events, nxt = body.get("events"), body.get("next")
+    if not isinstance(events, list):
+        return "events is not a list"
+    if isinstance(nxt, bool) or not isinstance(nxt, int):
+        return "next is not an integer"
+    last = after
+    for event in events:
+        seq = event.get("seq") if isinstance(event, dict) else None
+        if isinstance(seq, bool) or not isinstance(seq, int):
+            return "an event has no integer seq"
+        if seq <= last:
+            return "seq does not increase past the cursor"
+        last = seq
+    if nxt != last:
+        return "next is not the last seq (or after, with no events)"
+    return None
 
 
 @dataclass(frozen=True)
@@ -133,7 +199,9 @@ class CoreAPIClient:
     """Async HTTP client for nthlayer-core API.
 
     Retries on transient failures (connection refused, 502, 503, 504, 429)
-    with exponential backoff. Never raises on API errors — returns APIResult.
+    with exponential backoff. Never raises on API errors — returns APIResult;
+    the one exception is iter_events, which has no result to return and
+    raises CoreAPIError.
 
     ``token`` is sent as ``Authorization: Bearer <token>``. Left as None, it
     is read from ``NTHLAYER_CORE_TOKEN`` (unset or empty: no header, which an
@@ -207,12 +275,14 @@ class CoreAPIClient:
         json: dict | None = None,
         params: dict | list[tuple[str, str]] | None = None,
         expect_header: tuple[str, str] | None = None,
+        timeout: float | None = None,
     ) -> APIResult:
         """Make an HTTP request with retry on transient failures.
 
         ``expect_header`` is ``(name, value)``: a 2xx answer that does not
         carry that header with exactly that value is returned not-ok as
-        ``order_not_applied``, its body dropped.
+        ``order_not_applied``, its body dropped. ``timeout`` replaces the
+        client's for this request (a long-poll needs longer than its wait).
         """
         backoff = self.initial_backoff
         last_error: Exception | None = None
@@ -220,7 +290,8 @@ class CoreAPIClient:
         for attempt in range(self.max_retries + 1):
             try:
                 client = await self._get_client()
-                response = await client.request(method, path, json=json, params=params)
+                extra: dict[str, Any] = {} if timeout is None else {"timeout": timeout}
+                response = await client.request(method, path, json=json, params=params, **extra)
 
                 if response.status_code in _TRANSIENT_CODES and attempt < self.max_retries:
                     logger.warning(
@@ -586,3 +657,154 @@ class CoreAPIClient:
             "GET", "/monitoring/stuck-action-requests",
             params={"threshold": str(threshold)},
         )
+
+    # -- Change feed --
+
+    async def get_events(
+        self,
+        *,
+        after: int = 0,
+        kinds: list[str] | None = None,
+        wait: int = 0,
+        limit: int = 100,
+    ) -> APIResult:
+        """GET /events: rows with ``seq`` greater than ``after``, oldest first.
+
+        ``result.data`` is ``{"events": [{seq, kind, id, op, at}, ...],
+        "next": int}``; pass ``next`` as ``after`` for the following call.
+        A row is a reference: read the record through its own route.
+        ``kinds`` is any of :data:`EVENT_KINDS` (``None``: every kind);
+        an empty list is refused without a request (``error="no_kinds"``,
+        status 0), since core reads it as 422. ``wait`` above 0 long-polls
+        that many seconds when there are no rows; the request's timeout is
+        ``wait`` plus a margin, so core's empty answer arrives first.
+
+        Does not raise; check result.ok and result.status_code.
+        """
+        if kinds is not None and not kinds:
+            return APIResult(ok=False, status_code=0, error=NO_KINDS)
+        params: list[tuple[str, str]] = [
+            ("after", str(after)), ("wait", str(wait)), ("limit", str(limit)),
+        ]
+        params += [("kinds", k) for k in kinds or ()]
+        timeout = None
+        if wait > 0:
+            timeout = max(self.timeout, min(wait, EVENTS_MAX_WAIT) + _LONG_POLL_MARGIN)
+        return await self._request("GET", "/events", params=params, timeout=timeout)
+
+    async def iter_events(
+        self,
+        *,
+        after: int = 0,
+        kinds: list[str] | None = None,
+        follow: bool = False,
+        wait: int = EVENTS_MAX_WAIT,
+        limit: int = 100,
+    ) -> AsyncIterator[dict]:
+        """Yield change-feed rows after ``after``, in ``seq`` order.
+
+        With ``follow`` false (the default) it reads to the end of the feed
+        and stops: a page with fewer rows than ``limit`` means there is no
+        more for now. With ``follow`` true it never stops, long-polling
+        ``wait`` seconds whenever the feed is drained, so ``wait`` must be
+        at least 1 (ValueError otherwise, before any request: with no wait a
+        drained feed would be polled in a loop). Each row's ``seq`` is
+        the cursor to persist: resuming with ``after=<last seq handled>``
+        skips nothing that core committed.
+
+        Raises :class:`CoreAPIError` when a call fails (retries exhausted, a
+        4xx such as 401 or 422) or a page breaks the feed's contract (seq not
+        increasing past the cursor, ``next`` not the last seq). It never
+        ends silently on an error: a consumer that stopped quietly would
+        read as one with nothing to do.
+        """
+        if follow and wait < 1:
+            raise ValueError(f"iter_events(follow=True) needs wait >= 1, not {wait}")
+        # Asked for as core will serve it: core clamps a larger limit
+        # silently, and a page shorter than the limit asked for would then
+        # read as the end of the feed.
+        page_size = min(limit, EVENTS_MAX_LIMIT)
+        cursor = after
+        while True:
+            result = await self.get_events(
+                after=cursor, kinds=kinds, wait=wait if follow else 0, limit=page_size,
+            )
+            if not result.ok:
+                raise CoreAPIError(result)
+            problem = _events_page_problem(result.data, cursor)
+            if problem is not None:
+                raise CoreAPIError(APIResult(
+                    ok=False, status_code=result.status_code,
+                    error=INVALID_EVENTS_PAGE,
+                    detail={"problem": problem, "after": cursor},
+                ))
+            events = result.data["events"]
+            for event in events:
+                yield event
+            cursor = result.data["next"]
+            if not follow and len(events) < page_size:
+                return
+
+    # -- Named leases (POST/GET/DELETE /leases/{name}, opensrm-s85o) --
+    #
+    # One holder per name, expiring ttl_seconds after its latest renewal by
+    # core's clock. Not the case lease (acquire_lease / release_lease). A
+    # name that is empty, "." or "..", or holds a "/" is refused without a request
+    # (``error="invalid_lease_name"``, status 0): core could only answer it
+    # with a routing 404, which a caller of get_named_lease would read as
+    # "no one holds it".
+
+    @staticmethod
+    def _lease_path(name: str) -> str | None:
+        # "." and ".." are dot segments: the URL is normalised to /leases or
+        # /, which core also answers with a routing 404.
+        if not name or "/" in name or name in (".", ".."):
+            return None
+        return f"/leases/{quote(name, safe='')}"
+
+    @staticmethod
+    def _bad_lease_name(name: str) -> APIResult:
+        return APIResult(ok=False, status_code=0, error=INVALID_LEASE_NAME, detail={"name": name})
+
+    async def acquire_named_lease(self, name: str, holder: str, ttl_seconds: int) -> APIResult:
+        """POST /leases/{name}: take the lease, or renew it if ``holder``
+        already has it. 200 with the lease and ``status`` ``granted`` or
+        ``renewed``; 409 ``lease_held`` (``detail`` is ``{name, holder,
+        expires_at}``; retry after ``expires_at``); 422 for a blank or
+        too-long holder or a ``ttl_seconds`` outside 1 to 3600.
+
+        A renewal that comes back ``granted`` means the lease lapsed in
+        between and was taken afresh: another holder may have had it.
+
+        Does not raise; check result.ok and result.status_code.
+        """
+        path = self._lease_path(name)
+        if path is None:
+            return self._bad_lease_name(name)
+        return await self._request(
+            "POST", path, json={"holder": holder, "ttl_seconds": ttl_seconds},
+        )
+
+    async def get_named_lease(self, name: str) -> APIResult:
+        """GET /leases/{name}: the lease while someone holds it; 404
+        ``not_found`` when no one does (never taken, released or expired).
+
+        Does not raise; check result.ok and result.status_code.
+        """
+        path = self._lease_path(name)
+        if path is None:
+            return self._bad_lease_name(name)
+        return await self._request("GET", path)
+
+    async def release_named_lease(self, name: str, holder: str) -> APIResult:
+        """DELETE /leases/{name}?holder=: give the lease up. 200 released;
+        404 ``not_found`` when no one holds it; 409 ``lease_held`` when
+        another holder does. A 404 also answers a release retried after its
+        response was lost, so read 404 as "not held", never as a failure.
+
+        Does not raise; check result.ok and result.status_code.
+        """
+        path = self._lease_path(name)
+        if path is None:
+            return self._bad_lease_name(name)
+        return await self._request("DELETE", path, params={"holder": holder})

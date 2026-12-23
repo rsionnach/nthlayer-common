@@ -695,7 +695,26 @@ outside `asc`/`desc` is a ValueError, before any request.
   get_heartbeats(threshold=30)); manifests (get_manifests,
   get_manifest(service)); component-state
   (put_component_state, get_component_state); monitoring
-  (get_stuck_action_requests(threshold=60)).
+  (get_stuck_action_requests(threshold=60)); the change feed
+  (`get_events(*, after=0, kinds=None, wait=0, limit=100)` — GET /events,
+  data `{events: [{seq, kind, id, op, at}], next}`, `kinds` repeated per
+  entry from `EVENT_KINDS`, empty `kinds` refused unsent as `no_kinds`, a
+  long-poll's request timeout is its wait plus a margin;
+  `iter_events(*, after=0, kinds=None, follow=False, wait=30, limit=100)`
+  — an async iterator over rows in `seq` order, to the feed's end or, with
+  `follow`, forever (which needs `wait >= 1`: ValueError otherwise),
+  asking for pages of at most `EVENTS_MAX_LIMIT` (1000, core's silent cap)
+  so a full page never reads as the end; it raises `CoreAPIError`
+  (carrying the `APIResult`) on a failed call or a page that breaks the
+  contract (`invalid_events_page`),
+  the one method that raises) [opensrm-4m8e]; named leases, not the case
+  lease (`acquire_named_lease(name, holder, ttl_seconds)` — POST, takes or
+  renews, data `status` `granted`|`renewed`, 409 `lease_held`;
+  `get_named_lease(name)`, 404 when no one holds it;
+  `release_named_lease(name, holder)`; the name is one URL-quoted path
+  segment, and a name that is empty, `.` or `..`, or holds a `/` is refused
+  unsent as `invalid_lease_name`: core decodes `%2F` before routing and the
+  dot segments normalise away, so each would get a routing 404) [opensrm-4m8e].
 
 ### Data models
 
