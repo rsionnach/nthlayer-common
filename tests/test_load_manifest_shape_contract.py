@@ -176,7 +176,6 @@ V2_FULL: dict[str, Any] = {
                 "expected_availability": 0.9995,
                 "expected_latency_p99": "50ms",
                 "fallback": {"type": "fail_closed", "description": "no store, no order"},
-                "type": "database",
             }
         ],
         "instrumentation": {
@@ -1049,6 +1048,9 @@ LOADS_SINCE_A742_INLINE = 839
 # refuses (AUTHORING.md 4.7), so the cells at that position are gone from the
 # matrix; the baseline's cells there are set aside, not compared.
 _POSITIONS_REMOVED_BY_ELY6 = frozenset({"v2-full:spec.dependencies.0.criticality"})
+# opensrm-fyo4.3. Its type key went the same way: v2 has none (AUTHORING 7.5,
+# the ref kind carries it) and the parser now refuses it.
+_POSITIONS_REMOVED_BY_FYO43 = frozenset({"v2-full:spec.dependencies.0.type"})
 # The cells that load since ely6 in the v2 documents with no tier label.
 # Those documents are the five spec examples above, plus template-extension:
 # it is still refused unmutated for another reason, but its template's cells
@@ -1094,9 +1096,10 @@ def test_what_loaded_before_still_loads_and_nothing_else_does(work):
         for position, kinds in json.loads(LOADED_BEFORE.read_text()).items()
         for kind in kinds.split()
     }
-    removed = {c for c in baseline if c.rsplit("=", 1)[0] in _POSITIONS_REMOVED_BY_ELY6}
-    # The removed position did load before: setting it aside is not vacuous.
-    assert removed
+    removed_positions = _POSITIONS_REMOVED_BY_ELY6 | _POSITIONS_REMOVED_BY_FYO43
+    removed = {c for c in baseline if c.rsplit("=", 1)[0] in removed_positions}
+    # Each removed position did load before: setting it aside is not vacuous.
+    assert {c.rsplit("=", 1)[0] for c in removed} == removed_positions
     loaded_before = baseline - removed
     assert loaded_before <= set(CELL_IDS)
     # The baseline is not empty: thousands of cells loaded before the fix.

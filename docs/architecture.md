@@ -346,13 +346,18 @@ a fourth directory walk** — three existed before this was shared
   suppress_deprecation_warning?) -> ReliabilityManifest` —
   auto-detects format from `apiVersion`. v1 resolves templates
   (missing → warning). v2 resolves templates (missing → parse error).
-  Legacy emits `LegacyFormatWarning`. All parse failures wrapped in
-  `ManifestLoadError`. A v2 dependency that declares `type` emits
-  `DependencyTypeDeprecationWarning(UserWarning)` (fields `dependency`,
-  `declared_type`) and is still read: v2 has no such key, and the entity
-  ref kind carries it (AUTHORING 7.5; `resource:` for a database, cache
-  or queue). A later release refuses it (opensrm-fyo4.1, fyo4.3).
-  `convert_opensrm_v1_to_v2` writes only the ref kind.
+  Legacy emits `LegacyFormatWarning`; a legacy databases or upstream
+  entry's `slo.availability` must be null or a percentage, a finite
+  number from 0 to 100, kept as declared (`DependencySLO.availability` is
+  a percentage for legacy and srm/v1 and a ratio for v2; readers convert
+  by source format) [opensrm-ntkj]. All parse failures wrapped in
+  `ManifestLoadError`. A v2 dependency that declares `type` is refused
+  (`OpenSRMV2ParseError`, naming the dependency): v2 has no such key, and
+  the entity ref kind carries it (AUTHORING 7.5; `resource:` for a
+  database, cache or queue). 6.5.0 warned with
+  `DependencyTypeDeprecationWarning(UserWarning)` (opensrm-fyo4.1); the
+  class is no longer emitted but stays importable until the next major
+  (opensrm-fyo4.3). `convert_opensrm_v1_to_v2` writes only the ref kind.
 - `is_manifest_file(path) -> bool` — content-based (apiVersion, kind,
   or service+name+team+tier+type). True only for
   `ManifestFileKind.MANIFEST`.

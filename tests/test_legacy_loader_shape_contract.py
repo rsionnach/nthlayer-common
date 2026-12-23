@@ -491,6 +491,41 @@ REFUSED_SINCE_PKRE = {
 }
 assert set(CELL_IDS) >= REFUSED_SINCE_PKRE
 
+# A fourth (opensrm-ntkj): a databases or upstream entry's slo.availability
+# is undeclared (null) or a percentage, a finite number from 0 to 100, the
+# legacy format's unit (99.95 in FULL). Anything used to load, NaN and
+# strings included, and reached the readers that compare it with contracts.
+# The positions are the two entries in FULL, with and without the overlay,
+# but for the overlay's databases, which it replaces (as for criticality),
+# and the overlay's own database entry.
+AVAILABILITY_POSITIONS = (
+    "full:resources.4.spec.databases.0.slo.availability",
+    "full:resources.4.spec.upstream.0.slo.availability",
+    "full+overlay:resources.4.spec.upstream.0.slo.availability",
+    "overlay:resources.2.spec.databases.0.slo.availability",
+)
+
+
+def _is_a_percentage(value: Any) -> bool:
+    """None (undeclared) or a finite, non-boolean number in [0, 100]."""
+    if value is None:
+        return True
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return False
+    try:
+        return 0 <= float(value) <= 100
+    except OverflowError:
+        return False
+
+
+REFUSED_SINCE_NTKJ = {
+    f"{position}={kind}"
+    for position in AVAILABILITY_POSITIONS
+    for kind, value in WRONG_VALUES.items()
+    if not _is_a_percentage(value)
+}
+assert set(CELL_IDS) >= REFUSED_SINCE_NTKJ
+
 
 def _write(tmp_path: Path, document: dict[str, Any], overlay: dict[str, Any] | None) -> Path:
     path = tmp_path / "service.yaml"
@@ -661,6 +696,54 @@ def test_the_criticality_departure_is_every_non_null_value_that_used_to_load():
     assert still <= loaded_before - REFUSED_SINCE_PKRE
 
 
+def test_the_availability_departure_is_every_non_percentage_that_used_to_load():
+    """Not vacuous, and no wider than its rule: at each of the four
+    positions every wrong value that loaded before but null, 0, 7 and 1.5
+    is refused. 23 wrong values, of which 21 loaded (the two recursive ones
+    never did), less those four percentages: 17. The overlay's replaced
+    databases entry departs nowhere."""
+    loaded_before = set(json.loads(LOADED_BEFORE.read_text())["loaded"])
+    departed = collections.Counter(
+        cell_id.rsplit("=", 1)[0] for cell_id in REFUSED_SINCE_NTKJ & loaded_before
+    )
+    still = {
+        f"{position}={kind}"
+        for position in AVAILABILITY_POSITIONS
+        for kind in ("none", "zero", "number", "float")
+    }
+
+    assert departed == {position: 17 for position in AVAILABILITY_POSITIONS}
+    assert still <= loaded_before - REFUSED_SINCE_NTKJ
+    replaced = "full+overlay:resources.4.spec.databases.0.slo.availability"
+    assert {c for c in loaded_before if c.startswith(f"{replaced}=")}
+    assert not {c for c in REFUSED_SINCE_NTKJ if c.startswith(f"{replaced}=")}
+
+
+@pytest.mark.parametrize(
+    ("value", "loaded"),
+    [(None, None), (0, 0), (99.95, 99.95), (100, 100)],
+)
+def test_a_percentage_availability_loads_as_declared(value, loaded, tmp_path):
+    """Kept a percentage, never converted: DependencySLO.availability is per
+    format, and its readers convert by source format."""
+    document = copy.deepcopy(FULL)
+    document["resources"][4]["spec"]["databases"][0]["slo"]["availability"] = value
+    manifest = load_manifest(_write(tmp_path, document, None), suppress_deprecation_warning=True)
+    orders_db = next(d for d in manifest.dependencies if d.name == "orders-db")
+    assert orders_db.slo.availability == loaded
+
+
+# A quoted number is refused like any string: the legacy format writes a
+# YAML number. Stricter, on purpose, than the legacy target guard, which
+# accepts a string spelling a number for compatibility (opensrm-1lhl).
+@pytest.mark.parametrize("value", [-0.01, 100.01, float("inf"), "99.95", True])
+def test_an_availability_outside_a_percentage_is_refused_by_position(value, tmp_path):
+    document = copy.deepcopy(FULL)
+    document["resources"][4]["spec"]["databases"][0]["slo"]["availability"] = value
+    with pytest.raises(ManifestLoadError, match=r"databases\[0\]\.slo\.availability"):
+        load_manifest(_write(tmp_path, document, None), suppress_deprecation_warning=True)
+
+
 def test_the_baseline_names_only_cells_of_this_matrix():
     loaded_before = set(json.loads(LOADED_BEFORE.read_text())["loaded"])
 
@@ -674,10 +757,16 @@ def test_every_wrong_value_is_refused_or_loads_as_it_did_before(position, tmp_pa
     # loads or is refused with OSError, ManifestLoadError or ValueError
     # (never anything else), and it loads exactly when it loaded before
     # (nothing that loaded stops loading, nothing that failed starts to),
-    # but for the cells of REFUSED_SINCE_WO62_4_24, REFUSED_SINCE_1LHL and
-    # REFUSED_SINCE_PKRE.
+    # but for the cells of REFUSED_SINCE_WO62_4_24, REFUSED_SINCE_1LHL,
+    # REFUSED_SINCE_PKRE and REFUSED_SINCE_NTKJ.
     loaded_before = set(json.loads(LOADED_BEFORE.read_text())["loaded"])
-    loads = loaded_before - REFUSED_SINCE_WO62_4_24 - REFUSED_SINCE_1LHL - REFUSED_SINCE_PKRE
+    loads = (
+        loaded_before
+        - REFUSED_SINCE_WO62_4_24
+        - REFUSED_SINCE_1LHL
+        - REFUSED_SINCE_PKRE
+        - REFUSED_SINCE_NTKJ
+    )
     expected = {
         cell_id: "loads" if cell_id in loads else "refused" for cell_id in CELLS_AT[position]
     }
