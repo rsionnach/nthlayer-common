@@ -45,6 +45,10 @@ INVALID_WHOAMI = "invalid_whoami"
 WhoamiAuth = Literal["token", "open", "insecure-no-auth"]
 WHOAMI_AUTH_MODES: frozenset[str] = frozenset(get_args(WhoamiAuth))
 WHOAMI_ROLES = frozenset({"operator", "reader", "writer"})
+# The roles core lets call a method outside GET/HEAD/OPTIONS (core's
+# OpenAPI Forbidden response; core's auth.WRITE_ROLES). Whoami.can_write
+# tests for one, so consumers need not copy core's set [opensrm-ljut].
+WHOAMI_WRITE_ROLES = frozenset({"operator", "writer"})
 
 
 @dataclass
@@ -157,6 +161,17 @@ class Whoami:
         core, which holds every role.
         """
         return self.auth == "token"
+
+    @property
+    def can_write(self) -> bool:
+        """Core accepts the caller's writes: it holds a ``WHOAMI_WRITE_ROLES`` role.
+
+        True for the anonymous caller of an ``open`` or ``insecure-no-auth``
+        core, which holds every role; a role this client does not know grants
+        nothing. Approving takes more (core's ``operator``), so this does not
+        say the caller may approve.
+        """
+        return not self.roles.isdisjoint(WHOAMI_WRITE_ROLES)
 
 
 def _whoami_from(body: Any) -> Whoami | None:
