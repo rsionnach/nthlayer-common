@@ -29,6 +29,8 @@ from nthlayer_common.api_client import (
     INVALID_WHOAMI,
     UNAUTHORIZED,
     WHOAMI_AUTH_MODES,
+    WHOAMI_ROLES,
+    WHOAMI_WRITE_ROLES,
     CoreAPIClient,
     Whoami,
 )
@@ -329,6 +331,67 @@ def test_only_a_token_caller_is_authenticated(auth, authenticated) -> None:
 def test_auth_modes_are_cores() -> None:
     """The modes match core's Whoami schema enum, as the cases above list them."""
     assert {"token", "open", "insecure-no-auth"} == WHOAMI_AUTH_MODES
+
+
+def test_write_roles_are_cores() -> None:
+    """Core's published Forbidden response (docs/api/openapi.json,
+    components.responses.Forbidden): "reads need any role, every other method
+    writer or operator", example ``required_roles: ["operator", "writer"]``
+    (opensrm-ljut)."""
+    assert frozenset({"operator", "writer"}) == WHOAMI_WRITE_ROLES
+    assert WHOAMI_WRITE_ROLES <= WHOAMI_ROLES
+
+
+@pytest.mark.parametrize(
+    ("roles", "can_write"),
+    [
+        pytest.param({"writer"}, True, id="writer"),
+        pytest.param({"operator"}, True, id="operator"),
+        pytest.param({"reader"}, False, id="reader"),
+        pytest.param(set(), False, id="no-roles"),
+        pytest.param({"reader", "writer"}, True, id="reader-and-writer"),
+        # A role this client does not know is kept (w084) but grants nothing.
+        pytest.param({"approver"}, False, id="unknown-role-only"),
+        pytest.param({"reader", "approver"}, False, id="reader-and-unknown"),
+        pytest.param({"approver", "operator"}, True, id="unknown-and-operator"),
+    ],
+)
+def test_can_write_holds_a_write_role(roles, can_write) -> None:
+    whoami = Whoami(principal="svc", roles=frozenset(roles), auth="token")
+
+    assert whoami.can_write is can_write
+
+
+@pytest.mark.parametrize("auth", ["open", "insecure-no-auth"])
+def test_anonymous_caller_of_an_open_core_can_write(auth) -> None:
+    """Core's /whoami description: in those modes every caller is anonymous
+    with every role, so core accepts its writes; can_write is not
+    ``authenticated``."""
+    whoami = Whoami(principal="anonymous", roles=frozenset(ROLES), auth=auth)
+
+    assert whoami.can_write is True
+
+
+@pytest.mark.parametrize(
+    "roles",
+    [
+        pytest.param({"reader"}, id="reader"),
+        pytest.param({"writer"}, id="writer"),
+        pytest.param({"operator"}, id="operator"),
+        pytest.param({"reader", "operator"}, id="reader-and-operator"),
+    ],
+)
+async def test_can_write_agrees_with_core_accepting_a_write(route, roles) -> None:
+    """For each token, can_write says whether core takes a POST."""
+    route(FakeCore({"tok": ("svc", roles)}))
+
+    async with _client(token="tok") as client:
+        whoami = await client.whoami()
+        write = await client.submit_verdict({"id": "vrd-1"})
+
+    assert whoami.ok is True
+    assert whoami.data.can_write is write.ok
+    assert write.ok or write.forbidden
 
 
 async def test_whoami_non_json_success_is_refused(route) -> None:
