@@ -664,9 +664,9 @@ outside `asc`/`desc` is a ValueError, before any request.
   and either is typed whatever the body (a proxy's HTML page included).
   `whoami()` is GET /whoami: `data` is a `Whoami(principal, roles, auth)`
   (`roles` a frozenset; `auth` is `token`, `open` or `insecure-no-auth`,
-  and `authenticated` is `auth == "token"`; `can_write` is a role in
-  `WHOAMI_WRITE_ROLES`, core's writer and operator, opensrm-ljut). It reads tolerantly
-  (opensrm-w084): extra keys are ignored and a role it does not know is
+  and `authenticated` is `auth == "token"`; `can_write` is true when
+  `roles` holds one of `WHOAMI_WRITE_ROLES`, core's writer and operator,
+  opensrm-ljut). It reads tolerantly (opensrm-w084): extra keys are ignored and a role it does not know is
   kept, so test for the role you need; an unknown `auth` is refused. A
   2xx body without the three keys, or with a wrong type or an unknown
   `auth`, is `error="invalid_whoami"` (`INVALID_WHOAMI`); a
