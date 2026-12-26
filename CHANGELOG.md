@@ -4,6 +4,18 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [6.6.0](https://github.com/rsionnach/nthlayer-common/compare/v6.5.1...v6.6.0) (2026-12-26)
+
+
+### Features
+
+* export core's write roles as Whoami.can_write (opensrm-ljut) ([c88673b](https://github.com/rsionnach/nthlayer-common/commit/c88673b95c6642020bcbdae85ef439f91fad079c))
+
+
+### Documentation
+
+* say what Whoami.can_write tests, rewrapped (opensrm-ljut) ([464fd28](https://github.com/rsionnach/nthlayer-common/commit/464fd28d933101c3216f1b5da565634b1e2acc96))
+
 ## [6.5.1](https://github.com/rsionnach/nthlayer-common/compare/v6.5.0...v6.5.1) (2026-12-23)
 
 
