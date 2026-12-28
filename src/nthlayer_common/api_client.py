@@ -84,10 +84,14 @@ _LONG_POLL_MARGIN = 10.0
 INVALID_EVENTS_PAGE = "invalid_events_page"
 # get_events with an empty ``kinds`` list: refused without a request.
 NO_KINDS = "no_kinds"
+# iter_events was given, or reached, a cursor above the newest seq core has.
+CURSOR_AHEAD = "cursor_ahead"
 # get_events(records=True) answered without the records: a core older than
 # ``include=record`` ignores the parameter. Its rows would read as records
 # that are all gone.
 RECORDS_NOT_INCLUDED = "records_not_included"
+# An id core's /assessments/{id} route cannot carry; see _path_segment.
+INVALID_ASSESSMENT_ID = "invalid_assessment_id"
 # A lease name core's /leases/{name} route cannot carry: empty, "." or "..",
 # or with a "/" (decoded before routing even when quoted, so core answers its
 # routing 404, which reads like "no one holds it"). Refused without a request.
@@ -112,6 +116,15 @@ class CoreAPIError(Exception):
         super().__init__(message)
 
 
+def _path_segment(value: str) -> str | None:
+    """*value* quoted as one URL path segment, or None if core could not route
+    it: it decodes ``%2F`` before routing, and "." and ".." are dot segments,
+    which normalise away to another route."""
+    if not value or "/" in value or value in (".", ".."):
+        return None
+    return quote(value, safe="")
+
+
 def _lacks_records(body: Any) -> bool:
     """Whether a page asked for with its records has a row without one."""
     events = body.get("events") if isinstance(body, dict) else None
@@ -124,8 +137,9 @@ def _events_page_problem(body: Any, after: int) -> str | None:
 
     The contract: ``events`` a list of objects with integer ``seq`` greater
     than ``after``, strictly increasing; ``next`` an integer, the last
-    row's seq, or ``after`` when there are none. A cursor that a page cannot
-    advance would loop, and one it moves backwards would re-deliver.
+    row's seq, or ``after`` when there are none; ``last_seq``, which an older
+    core does not send, an integer. A cursor that a page cannot advance would
+    loop, and one it moves backwards would re-deliver.
     """
     if not isinstance(body, dict):
         return "body is not an object"
@@ -134,6 +148,9 @@ def _events_page_problem(body: Any, after: int) -> str | None:
         return "events is not a list"
     if isinstance(nxt, bool) or not isinstance(nxt, int):
         return "next is not an integer"
+    last_seq = body.get("last_seq", 0)
+    if isinstance(last_seq, bool) or not isinstance(last_seq, int):
+        return "last_seq is not an integer"
     last = after
     for event in events:
         seq = event.get("seq") if isinstance(event, dict) else None
@@ -552,8 +569,19 @@ class CoreAPIClient:
     async def get_assessment(self, assessment_id: str) -> APIResult:
         """GET /assessments/{id}: 404 ``not_found`` for an unknown id
         [opensrm-bu2pg]. A core older than the route answers a 404 of its
-        router's, whose ``error`` is not ``not_found``."""
-        return await self._request("GET", f"/assessments/{quote(assessment_id, safe='')}")
+        router's, whose ``error`` is not ``not_found``.
+
+        An id that is empty, "." or "..", or holds a "/" is refused without a
+        request (``error="invalid_assessment_id"``, status 0): "." would
+        answer with the whole list. Read such a one from the feed, with
+        ``records``.
+        """
+        segment = _path_segment(assessment_id)
+        if segment is None:
+            return APIResult(
+                ok=False, status_code=0, error=INVALID_ASSESSMENT_ID,
+                detail={"id": assessment_id})
+        return await self._request("GET", f"/assessments/{segment}")
 
     # -- Deploy and config changes (opensrm-l6qh.1) --
 
@@ -707,7 +735,9 @@ class CoreAPIClient:
         "next": int, "last_seq": int}``; pass ``next`` as ``after`` for the
         following call. ``last_seq`` is the newest seq of any kind: ``after``
         above it is a cursor ahead of the feed (a store restored from a
-        backup), which would read nothing until new rows pass it.
+        backup), which reads nothing until new rows pass it, and which core
+        answers at once, whatever ``wait`` says. An older core sends no
+        ``last_seq``.
 
         A row is a reference. With ``records`` each also has its ``record``,
         as the record's own route returns it now, or None: gone, or not one
@@ -765,9 +795,10 @@ class CoreAPIClient:
         4xx such as 401 or 422) or a page breaks the feed's contract (seq not
         increasing past the cursor, ``next`` not the last seq). It never
         ends silently on an error: a consumer that stopped quietly would
-        read as one with nothing to do. It does not notice a cursor ahead of
-        the feed: a consumer that keeps one compares it with ``last_seq``
-        from ``get_events``.
+        read as one with nothing to do. A cursor ahead of the feed (see
+        :meth:`get_events`) raises too, with ``error="cursor_ahead"`` and
+        ``detail`` ``{after, last_seq}``: core's store was replaced, so the
+        consumer has to choose a new cursor.
         """
         if follow and wait < 1:
             raise ValueError(f"iter_events(follow=True) needs wait >= 1, not {wait}")
@@ -791,6 +822,12 @@ class CoreAPIClient:
                     detail={"problem": problem, "after": cursor},
                 ))
             events = result.data["events"]
+            last_seq = result.data.get("last_seq")
+            if last_seq is not None and last_seq < cursor:
+                raise CoreAPIError(APIResult(
+                    ok=False, status_code=result.status_code, error=CURSOR_AHEAD,
+                    detail={"after": cursor, "last_seq": last_seq},
+                ))
             for event in events:
                 yield event
             cursor = result.data["next"]
@@ -808,11 +845,8 @@ class CoreAPIClient:
 
     @staticmethod
     def _lease_path(name: str) -> str | None:
-        # "." and ".." are dot segments: the URL is normalised to /leases or
-        # /, which core also answers with a routing 404.
-        if not name or "/" in name or name in (".", ".."):
-            return None
-        return f"/leases/{quote(name, safe='')}"
+        segment = _path_segment(name)
+        return None if segment is None else f"/leases/{segment}"
 
     @staticmethod
     def _bad_lease_name(name: str) -> APIResult:

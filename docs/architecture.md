@@ -693,7 +693,8 @@ outside `asc`/`desc` is a ValueError, before any request.
   or malformed JSON; with detail),
   0=connection_failed); assessments (submit, get,
   get_assessments(*, service, kind, limit=100),
-  get_assessment(assessment_id)); cases (create, get,
+  get_assessment(assessment_id), an id that is not one path segment refused
+  unsent as `invalid_assessment_id`); cases (create, get,
   get_cases(*, state, priority, service, limit=100),
   acquire_lease(case_id, holder, expires_at), release_lease(case_id),
   resolve_case(case_id, resolution_id)); change-freezes
@@ -723,8 +724,9 @@ outside `asc`/`desc` is a ValueError, before any request.
   `follow`, forever (which needs `wait >= 1`: ValueError otherwise),
   asking for pages of at most `EVENTS_MAX_LIMIT` (1000, core's silent cap)
   so a full page never reads as the end; it raises `CoreAPIError`
-  (carrying the `APIResult`) on a failed call or a page that breaks the
-  contract (`invalid_events_page`),
+  (carrying the `APIResult`) on a failed call, a page that breaks the
+  contract (`invalid_events_page`) or a cursor above core's `last_seq`
+  (`cursor_ahead`: its store was replaced),
   the one method that raises) [opensrm-4m8e]; named leases, not the case
   lease (`acquire_named_lease(name, holder, ttl_seconds)` — POST, takes or
   renews, data `status` `granted`|`renewed`, 409 `lease_held`;
