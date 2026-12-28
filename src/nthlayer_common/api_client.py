@@ -84,9 +84,16 @@ _LONG_POLL_MARGIN = 10.0
 INVALID_EVENTS_PAGE = "invalid_events_page"
 # get_events with an empty ``kinds`` list: refused without a request.
 NO_KINDS = "no_kinds"
-# A lease name core's /leases/{name} route cannot carry: empty, "." or "..",
-# or with a "/" (decoded before routing even when quoted, so core answers its
-# routing 404, which reads like "no one holds it"). Refused without a request.
+# iter_events was given, or reached, a cursor above the newest seq core has.
+CURSOR_AHEAD = "cursor_ahead"
+# get_events(records=True) answered without the records: a core older than
+# ``include=record`` ignores the parameter. Its rows would read as records
+# that are all gone.
+RECORDS_NOT_INCLUDED = "records_not_included"
+# An id core's /assessments/{id} route cannot carry; see _path_segment.
+INVALID_ASSESSMENT_ID = "invalid_assessment_id"
+# A lease name core's /leases/{name} route cannot carry; see _path_segment.
+# Refused without a request: core's routing 404 would read as "no one holds it".
 INVALID_LEASE_NAME = "invalid_lease_name"
 
 
@@ -94,10 +101,12 @@ class CoreAPIError(Exception):
     """A core call failed where no :class:`APIResult` can be returned.
 
     Raised only by :meth:`CoreAPIClient.iter_events`, which yields events and
-    so has no result to hand back: a failed call or a page that breaks the
-    feed's contract ends the iteration with this, never silently. ``result``
-    is the call's :class:`APIResult` (``error`` is ``invalid_events_page``
-    for a malformed page, with what was wrong in ``detail``).
+    so has no result to hand back: a failed call, a page that breaks the
+    feed's contract or a cursor ahead of the feed ends the iteration with
+    this, never silently. ``result`` is the call's :class:`APIResult`. Its
+    ``error`` is ``invalid_events_page`` for a malformed page, with what was
+    wrong in ``detail``, and ``cursor_ahead`` for a cursor above core's
+    newest seq, with ``detail`` ``{after, last_seq}``.
     """
 
     def __init__(self, result: APIResult) -> None:
@@ -108,13 +117,34 @@ class CoreAPIError(Exception):
         super().__init__(message)
 
 
+def _path_segment(value: str) -> str | None:
+    """*value* quoted as one URL path segment, or None if core could not route
+    it: it decodes ``%2F`` before routing, "." and ".." are dot segments, which
+    normalise away to another route, and a lone surrogate has no UTF-8 form."""
+    if not value or "/" in value or value in (".", ".."):
+        return None
+    try:
+        return quote(value, safe="")
+    except UnicodeEncodeError:
+        return None
+
+
+def _lacks_records(body: Any) -> bool:
+    """Whether a page asked for with its records has a row without one."""
+    events = body.get("events") if isinstance(body, dict) else None
+    return isinstance(events, list) and any(
+        isinstance(event, dict) and "record" not in event for event in events)
+
+
 def _events_page_problem(body: Any, after: int) -> str | None:
     """Why *body* is not a GET /events page read after *after*, or None.
 
     The contract: ``events`` a list of objects with integer ``seq`` greater
     than ``after``, strictly increasing; ``next`` an integer, the last
-    row's seq, or ``after`` when there are none. A cursor that a page cannot
-    advance would loop, and one it moves backwards would re-deliver.
+    row's seq, or ``after`` when there are none; ``last_seq``, which an older
+    core does not send, an integer not below the last row's seq. A cursor
+    that a page cannot advance would loop, and one it moves backwards would
+    re-deliver.
     """
     if not isinstance(body, dict):
         return "body is not an object"
@@ -123,6 +153,9 @@ def _events_page_problem(body: Any, after: int) -> str | None:
         return "events is not a list"
     if isinstance(nxt, bool) or not isinstance(nxt, int):
         return "next is not an integer"
+    last_seq = body.get("last_seq", nxt)
+    if isinstance(last_seq, bool) or not isinstance(last_seq, int):
+        return "last_seq is not an integer"
     last = after
     for event in events:
         seq = event.get("seq") if isinstance(event, dict) else None
@@ -133,6 +166,9 @@ def _events_page_problem(body: Any, after: int) -> str | None:
         last = seq
     if nxt != last:
         return "next is not the last seq (or after, with no events)"
+    # With no events it is a cursor ahead of the feed, not a broken page.
+    if events and last_seq < nxt:
+        return "last_seq is below the last event's seq"
     return None
 
 
@@ -538,6 +574,23 @@ class CoreAPIClient:
             params["kind"] = kind
         return await self._request("GET", "/assessments", params=params)
 
+    async def get_assessment(self, assessment_id: str) -> APIResult:
+        """GET /assessments/{id}: 404 ``not_found`` for an unknown id
+        [opensrm-bu2pg]. A core before 5.7.0 has no such route: its 404
+        carries another ``error``.
+
+        An id that is empty, "." or "..", or holds a "/" or a lone surrogate
+        is refused without a request (``error="invalid_assessment_id"``,
+        status 0): "." would answer with the whole list. To read an
+        assessment whose id holds a "/", use ``get_events(records=True)``.
+        """
+        segment = _path_segment(assessment_id)
+        if segment is None:
+            return APIResult(
+                ok=False, status_code=0, error=INVALID_ASSESSMENT_ID,
+                detail={"id": assessment_id})
+        return await self._request("GET", f"/assessments/{segment}")
+
     # -- Deploy and config changes (opensrm-l6qh.1) --
 
     async def submit_change(self, change: dict) -> APIResult:
@@ -682,12 +735,25 @@ class CoreAPIClient:
         kinds: list[str] | None = None,
         wait: int = 0,
         limit: int = 100,
+        records: bool = False,
     ) -> APIResult:
         """GET /events: rows with ``seq`` greater than ``after``, oldest first.
 
         ``result.data`` is ``{"events": [{seq, kind, id, op, at}, ...],
-        "next": int}``; pass ``next`` as ``after`` for the following call.
-        A row is a reference: read the record through its own route.
+        "next": int, "last_seq": int}``; pass ``next`` as ``after`` for the
+        following call. ``last_seq`` is the newest seq of any kind: ``after``
+        above it is a cursor ahead of the feed (a store restored from a
+        backup), which reads nothing until new rows pass it, and which core
+        answers at once, whatever ``wait`` says. A core before 5.6.4 sends no
+        ``last_seq``.
+
+        A row is a reference. With ``records`` each also has its ``record``,
+        as the record's own route returns it now [opensrm-bu2pg]. It is None
+        when the record no longer exists, holds what JSON cannot carry (NaN, a
+        lone surrogate), or is of a kind this core does not know. A core before
+        5.7.0 does not know the parameter: that yields ``ok=False,
+        error="records_not_included"``.
+
         ``kinds`` is any of :data:`EVENT_KINDS` (``None``: every kind);
         an empty list is refused without a request (``error="no_kinds"``,
         status 0), since core reads it as 422. ``wait`` above 0 long-polls
@@ -705,7 +771,15 @@ class CoreAPIClient:
         timeout = None
         if wait > 0:
             timeout = max(self.timeout, min(wait, EVENTS_MAX_WAIT) + _LONG_POLL_MARGIN)
-        return await self._request("GET", "/events", params=params, timeout=timeout)
+        if records:
+            params.append(("include", "record"))
+        result = await self._request("GET", "/events", params=params, timeout=timeout)
+        if records and _lacks_records(result.data):
+            return APIResult(
+                ok=False, status_code=result.status_code, error=RECORDS_NOT_INCLUDED,
+                detail={"message": "core ignored include=record; "
+                                   "it needs nthlayer-core 5.7.0 or newer"})
+        return result
 
     async def iter_events(
         self,
@@ -715,8 +789,10 @@ class CoreAPIClient:
         follow: bool = False,
         wait: int = EVENTS_MAX_WAIT,
         limit: int = 100,
+        records: bool = False,
     ) -> AsyncIterator[dict]:
-        """Yield change-feed rows after ``after``, in ``seq`` order.
+        """Yield change-feed rows after ``after``, in ``seq`` order; with
+        ``records``, each with its record (see :meth:`get_events`).
 
         With ``follow`` false (the default) it reads to the end of the feed
         and stops: a page with fewer rows than ``limit`` means there is no
@@ -729,9 +805,15 @@ class CoreAPIClient:
 
         Raises :class:`CoreAPIError` when a call fails (retries exhausted, a
         4xx such as 401 or 422) or a page breaks the feed's contract (seq not
-        increasing past the cursor, ``next`` not the last seq). It never
+        increasing past the cursor, ``next`` not the last seq, ``last_seq``
+        below it). It never
         ends silently on an error: a consumer that stopped quietly would
-        read as one with nothing to do.
+        read as one with nothing to do. A cursor ahead of the feed (see
+        :meth:`get_events`) raises too, with ``error="cursor_ahead"`` and
+        ``detail`` ``{after, last_seq}``. Most likely core's store was
+        replaced and the consumer has to choose a new cursor; but until
+        opensrm-ja4ai is fixed, a ``last_seq`` of 0 can also be a database
+        error in core, so ask again before giving the cursor up.
         """
         if follow and wait < 1:
             raise ValueError(f"iter_events(follow=True) needs wait >= 1, not {wait}")
@@ -743,6 +825,7 @@ class CoreAPIClient:
         while True:
             result = await self.get_events(
                 after=cursor, kinds=kinds, wait=wait if follow else 0, limit=page_size,
+                records=records,
             )
             if not result.ok:
                 raise CoreAPIError(result)
@@ -754,6 +837,12 @@ class CoreAPIClient:
                     detail={"problem": problem, "after": cursor},
                 ))
             events = result.data["events"]
+            last_seq = result.data.get("last_seq")
+            if last_seq is not None and last_seq < cursor:
+                raise CoreAPIError(APIResult(
+                    ok=False, status_code=result.status_code, error=CURSOR_AHEAD,
+                    detail={"after": cursor, "last_seq": last_seq},
+                ))
             for event in events:
                 yield event
             cursor = result.data["next"]
@@ -764,18 +853,14 @@ class CoreAPIClient:
     #
     # One holder per name, expiring ttl_seconds after its latest renewal by
     # core's clock. Not the case lease (acquire_lease / release_lease). A
-    # name that is empty, "." or "..", or holds a "/" is refused without a request
-    # (``error="invalid_lease_name"``, status 0): core could only answer it
-    # with a routing 404, which a caller of get_named_lease would read as
-    # "no one holds it".
+    # name that _path_segment refuses is not sent
+    # (``error="invalid_lease_name"``, status 0): a caller of get_named_lease
+    # would read core's routing 404 as "no one holds it".
 
     @staticmethod
     def _lease_path(name: str) -> str | None:
-        # "." and ".." are dot segments: the URL is normalised to /leases or
-        # /, which core also answers with a routing 404.
-        if not name or "/" in name or name in (".", ".."):
-            return None
-        return f"/leases/{quote(name, safe='')}"
+        segment = _path_segment(name)
+        return None if segment is None else f"/leases/{segment}"
 
     @staticmethod
     def _bad_lease_name(name: str) -> APIResult:

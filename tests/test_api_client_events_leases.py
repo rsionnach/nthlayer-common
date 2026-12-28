@@ -4,7 +4,11 @@ The fake core below answers as nthlayer-core's published OpenAPI says
 (docs/api/openapi.json, operations getEvents, postLease, getLease and
 deleteLease; opensrm-8fn6, opensrm-s85o): an Event is {seq, kind, id, op, at},
 a page is {events, next} with next the last row's seq or ``after`` when there
-are none, and an error is the ErrorEnvelope {error, detail}.
+are none, and an error is the ErrorEnvelope {error, detail}. With
+``include=record`` every Event also has ``record``, an object or null
+(opensrm-ppv4y); a core from before that ignores the parameter. A page also
+has ``last_seq``, the newest seq of any kind (opensrm-je63), which a core from
+before that does not send.
 """
 
 from __future__ import annotations
@@ -15,11 +19,14 @@ import httpx
 import pytest
 
 from nthlayer_common.api_client import (
+    CURSOR_AHEAD,
     EVENT_KINDS,
     EVENTS_MAX_LIMIT,
+    INVALID_ASSESSMENT_ID,
     INVALID_EVENTS_PAGE,
     INVALID_LEASE_NAME,
     NO_KINDS,
+    RECORDS_NOT_INCLUDED,
     CoreAPIClient,
     CoreAPIError,
 )
@@ -30,12 +37,19 @@ def _event(seq: int, kind: str = "verdict") -> dict:
             "at": "2026-12-23T10:00:00Z"}
 
 
+def _record(event: dict) -> dict | None:
+    """Core sends null for a record that is gone, here every fourth."""
+    return None if event["seq"] % 4 == 0 else {"id": event["id"]}
+
+
 class FakeFeed:
     """GET /events over a fixed list of rows, honouring after, kinds and limit,
-    which it clamps to 1000 silently as core does (paths_events.py)."""
+    which it clamps to 1000 silently as core does (paths_events.py), and
+    ``include=record`` unless it is an older core (``knows_include=False``)."""
 
-    def __init__(self, rows: list[dict]) -> None:
+    def __init__(self, rows: list[dict], knows_include: bool = True) -> None:
         self.rows = rows
+        self.knows_include = knows_include
         self.requests: list[httpx.Request] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
@@ -44,7 +58,11 @@ class FakeFeed:
         after, limit = int(q["after"]), min(int(q["limit"]), EVENTS_MAX_LIMIT)
         kinds = set(q.get_list("kinds")) or EVENT_KINDS
         page = [r for r in self.rows if r["seq"] > after and r["kind"] in kinds][:limit]
-        return httpx.Response(200, json={"events": page, "next": page[-1]["seq"] if page else after})
+        if self.knows_include and "record" in q.get_list("include"):
+            page = [r | {"record": _record(r)} for r in page]
+        return httpx.Response(200, json={
+            "events": page, "next": page[-1]["seq"] if page else after,
+            "last_seq": self.rows[-1]["seq"] if self.rows else 0})
 
 
 def _client(handler, **kw) -> CoreAPIClient:
@@ -136,7 +154,82 @@ async def test_no_wait_keeps_the_client_timeout():
     await client.close()
 
 
+@pytest.mark.asyncio
+async def test_get_events_without_records_asks_for_none():
+    feed = FakeFeed([_event(1)])
+    client = _client(feed)
+    result = await client.get_events()
+    assert result.data["events"] == [_event(1)]
+    assert "include" not in feed.requests[0].url.params
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_get_events_with_records_gives_each_row_its_record_or_none():
+    feed = FakeFeed([_event(3), _event(4)])
+    client = _client(feed)
+    result = await client.get_events(records=True)
+    assert result.ok
+    assert result.data == {"next": 4, "last_seq": 4, "events": [
+        _event(3) | {"record": {"id": "verdict-3"}}, _event(4) | {"record": None}]}
+    assert feed.requests[0].url.params.get_list("include") == ["record"]
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_a_core_that_ignores_include_is_refused():
+    """Its rows, taken as they are, would read as records that are gone."""
+    client = _client(FakeFeed([_event(1)], knows_include=False))
+    result = await client.get_events(records=True)
+    assert (result.ok, result.status_code, result.error, result.data) == (
+        False, 200, RECORDS_NOT_INCLUDED, None)
+    assert "5.7.0" in result.detail["message"]  # the release that has it
+    with pytest.raises(CoreAPIError) as caught:
+        await _drain(client.iter_events(records=True))
+    assert caught.value.result.error == RECORDS_NOT_INCLUDED
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_one_row_without_its_record_is_enough():
+    page = {"events": [_event(1) | {"record": None}, _event(2)], "next": 2}
+    client = _client(lambda request: httpx.Response(200, json=page))
+    assert (await client.get_events(records=True)).error == RECORDS_NOT_INCLUDED
+    await client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body", [[], {"next": 0}, {"events": None, "next": 0},
+                                  {"events": ["x"], "next": 1}, {"events": [], "next": 0}])
+async def test_a_body_with_no_row_to_judge_is_returned_as_it_came(body):
+    """iter_events judges a broken page; an empty one says nothing of core's age."""
+    client = _client(lambda request: httpx.Response(200, json=body))
+    result = await client.get_events(records=True)
+    assert (result.ok, result.data) == (True, body)
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_a_failed_call_with_records_keeps_its_error():
+    client = _client(lambda request: httpx.Response(
+        500, json={"error": "internal_error", "detail": {"events": [{}]}}))
+    result = await client.get_events(records=True)
+    assert (result.ok, result.status_code, result.error) == (False, 500, "internal_error")
+    await client.close()
+
+
 # -- iter_events ---------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_iter_events_with_records_asks_on_every_page():
+    feed = FakeFeed([_event(s) for s in range(1, 6)])
+    client = _client(feed)
+    got = await _drain(client.iter_events(limit=2, records=True))
+    assert [e["record"] and e["record"]["id"] for e in got] == [
+        "verdict-1", "verdict-2", "verdict-3", None, "verdict-5"]
+    assert [r.url.params.get_list("include") for r in feed.requests] == [["record"]] * 3
+    await client.close()
 
 
 @pytest.mark.asyncio
@@ -209,6 +302,57 @@ async def test_iter_events_with_follow_long_polls_and_keeps_going_past_an_empty_
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("follow", [True, False])
+async def test_a_cursor_ahead_of_the_feed_raises(follow):
+    """Core answers it at once, wait or not, so following it would re-request
+    without end, and not following would read as nothing to do."""
+    feed = FakeFeed([_event(1), _event(2)])
+    client = _client(feed)
+    with pytest.raises(CoreAPIError) as caught:
+        await _drain(client.iter_events(after=3, follow=follow))
+    assert (caught.value.result.error, caught.value.result.detail) == (
+        CURSOR_AHEAD, {"after": 3, "last_seq": 2})
+    assert len(feed.requests) == 1
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_a_store_replaced_under_a_follower_raises():
+    feed = FakeFeed([_event(1), _event(2)])
+    client = _client(feed)
+    got = []
+
+    async def replacing():
+        async for event in client.iter_events(follow=True):
+            got.append(event["seq"])
+            feed.rows = [_event(1)]
+            yield event
+
+    with pytest.raises(CoreAPIError) as caught:
+        await _drain(replacing())
+    assert got == [1, 2]
+    assert caught.value.result.error == CURSOR_AHEAD
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_a_cursor_at_the_feeds_end_is_not_ahead():
+    """The newest row being of another kind does not make it so either."""
+    client = _client(FakeFeed([_event(1, "case"), _event(2)]))
+    assert await _drain(client.iter_events(after=2)) == []
+    assert await _drain(client.iter_events(after=1, kinds=["case"])) == []
+    assert await _drain(_client(FakeFeed([])).iter_events()) == []
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_a_core_without_last_seq_cannot_say_the_cursor_is_ahead():
+    client = _client(lambda request: httpx.Response(200, json={"events": [], "next": 9}))
+    assert await _drain(client.iter_events(after=9)) == []
+    await client.close()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("status, error", [
     (422, "invalid_parameter"), (401, "unauthorized"), (403, "forbidden"), (500, "internal_error"),
 ])
@@ -270,6 +414,11 @@ async def test_iter_events_raises_after_yielding_what_it_read():
     ({"events": [_event(6), _event(7)], "next": 6}, "next is not the last seq (or after, with no events)"),
     ({"events": [], "next": 4}, "next is not the last seq (or after, with no events)"),
     ({"events": [], "next": 9}, "next is not the last seq (or after, with no events)"),
+    ({"events": [], "next": 5, "last_seq": "9"}, "last_seq is not an integer"),
+    ({"events": [], "next": 5, "last_seq": True}, "last_seq is not an integer"),
+    ({"events": [], "next": 5, "last_seq": None}, "last_seq is not an integer"),
+    ({"events": [_event(6), _event(7)], "next": 7, "last_seq": 0}, "last_seq is below the last event's seq"),
+    ({"events": [_event(6), _event(7)], "next": 7, "last_seq": 6}, "last_seq is below the last event's seq"),
 ])
 async def test_iter_events_refuses_a_page_that_breaks_the_feed_contract(body, problem):
     def handler(request):
@@ -386,7 +535,7 @@ async def test_release_named_lease_sends_its_holder(status, body):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("name", ["", "a/b", "/", "respond/", ".", ".."])
+@pytest.mark.parametrize("name", ["", "a/b", "/", "respond/", ".", "..", "a\ud800"])
 async def test_a_name_the_route_cannot_carry_is_refused_unsent(name):
     """Core decodes %2F before routing, so a name with "/" reaches no route
     and gets the router's 404, which get_named_lease's caller would read as
@@ -428,4 +577,45 @@ async def test_not_following_ignores_wait_zero():
     client = _client(feed)
     got = await _drain(client.iter_events(wait=0))
     assert [e["seq"] for e in got] == [1, 2]
+    await client.close()
+
+
+# -- one assessment (core's OpenAPI getAssessmentById, opensrm-ppv4y) ----------
+
+
+@pytest.mark.asyncio
+async def test_get_assessment_reads_one_by_id():
+    seen: list[httpx.Request] = []
+    record = {"id": "csn 1%a?b", "kind": "correlation_snapshot", "service": "checkout",
+              "created_at": "2026-12-23T10:00:00Z"}
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json=record)
+
+    client = _client(handler)
+    result = await client.get_assessment("csn 1%a?b")
+    assert (result.ok, result.data) == (True, record)
+    assert [(r.method, r.url.raw_path) for r in seen] == [
+        ("GET", b"/assessments/csn%201%25a%3Fb")]
+    await client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad", ["", ".", "..", "jse-team/pay-slo", "/", "asm-\ud800"])
+async def test_an_id_the_route_cannot_carry_is_refused_without_a_request(bad):
+    """Core stores such an id, but GET /assessments/. is the whole list."""
+    client = _client(lambda request: pytest.fail(f"requested {request.url}"))
+    result = await client.get_assessment(bad)
+    assert (result.ok, result.status_code, result.error, result.detail) == (
+        False, 0, INVALID_ASSESSMENT_ID, {"id": bad})
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_get_assessment_of_an_unknown_id():
+    client = _client(lambda request: httpx.Response(
+        404, json={"error": "not_found", "detail": {"id": "nope"}}))
+    result = await client.get_assessment("nope")
+    assert (result.ok, result.status_code, result.error) == (False, 404, "not_found")
     await client.close()
