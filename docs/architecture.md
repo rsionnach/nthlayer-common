@@ -692,7 +692,8 @@ outside `asc`/`desc` is a ValueError, before any request.
   detail) or validation_error/invalid_json (body refused: schema failure
   or malformed JSON; with detail),
   0=connection_failed); assessments (submit, get,
-  get_assessments(*, service, kind, limit=100)); cases (create, get,
+  get_assessments(*, service, kind, limit=100),
+  get_assessment(assessment_id)); cases (create, get,
   get_cases(*, state, priority, service, limit=100),
   acquire_lease(case_id, holder, expires_at), release_lease(case_id),
   resolve_case(case_id, resolution_id)); change-freezes
@@ -710,11 +711,14 @@ outside `asc`/`desc` is a ValueError, before any request.
   get_manifest(service)); component-state
   (put_component_state, get_component_state); monitoring
   (get_stuck_action_requests(threshold=60)); the change feed
-  (`get_events(*, after=0, kinds=None, wait=0, limit=100)` — GET /events,
-  data `{events: [{seq, kind, id, op, at}], next}`, `kinds` repeated per
+  (`get_events(*, after=0, kinds=None, wait=0, limit=100, records=False)` —
+  GET /events, data `{events: [{seq, kind, id, op, at}], next, last_seq}`;
+  with `records` each row has its `record` (or None), and a core too old to
+  send them is refused as `records_not_included` [opensrm-bu2pg]; `kinds` repeated per
   entry from `EVENT_KINDS`, empty `kinds` refused unsent as `no_kinds`, a
   long-poll's request timeout is its wait plus a margin;
-  `iter_events(*, after=0, kinds=None, follow=False, wait=30, limit=100)`
+  `iter_events(*, after=0, kinds=None, follow=False, wait=30, limit=100,
+  records=False)`
   — an async iterator over rows in `seq` order, to the feed's end or, with
   `follow`, forever (which needs `wait >= 1`: ValueError otherwise),
   asking for pages of at most `EVENTS_MAX_LIMIT` (1000, core's silent cap)

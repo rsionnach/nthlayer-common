@@ -84,6 +84,10 @@ _LONG_POLL_MARGIN = 10.0
 INVALID_EVENTS_PAGE = "invalid_events_page"
 # get_events with an empty ``kinds`` list: refused without a request.
 NO_KINDS = "no_kinds"
+# get_events(records=True) answered without the records: a core older than
+# ``include=record`` ignores the parameter. Its rows would read as records
+# that are all gone.
+RECORDS_NOT_INCLUDED = "records_not_included"
 # A lease name core's /leases/{name} route cannot carry: empty, "." or "..",
 # or with a "/" (decoded before routing even when quoted, so core answers its
 # routing 404, which reads like "no one holds it"). Refused without a request.
@@ -106,6 +110,13 @@ class CoreAPIError(Exception):
         if result.detail is not None:
             message += f": {result.detail}"
         super().__init__(message)
+
+
+def _lacks_records(body: Any) -> bool:
+    """Whether a page asked for with its records has a row without one."""
+    events = body.get("events") if isinstance(body, dict) else None
+    return isinstance(events, list) and any(
+        isinstance(event, dict) and "record" not in event for event in events)
 
 
 def _events_page_problem(body: Any, after: int) -> str | None:
@@ -538,6 +549,12 @@ class CoreAPIClient:
             params["kind"] = kind
         return await self._request("GET", "/assessments", params=params)
 
+    async def get_assessment(self, assessment_id: str) -> APIResult:
+        """GET /assessments/{id}: 404 ``not_found`` for an unknown id
+        [opensrm-bu2pg]. A core older than the route answers a 404 of its
+        router's, whose ``error`` is not ``not_found``."""
+        return await self._request("GET", f"/assessments/{quote(assessment_id, safe='')}")
+
     # -- Deploy and config changes (opensrm-l6qh.1) --
 
     async def submit_change(self, change: dict) -> APIResult:
@@ -682,12 +699,21 @@ class CoreAPIClient:
         kinds: list[str] | None = None,
         wait: int = 0,
         limit: int = 100,
+        records: bool = False,
     ) -> APIResult:
         """GET /events: rows with ``seq`` greater than ``after``, oldest first.
 
         ``result.data`` is ``{"events": [{seq, kind, id, op, at}, ...],
-        "next": int}``; pass ``next`` as ``after`` for the following call.
-        A row is a reference: read the record through its own route.
+        "next": int, "last_seq": int}``; pass ``next`` as ``after`` for the
+        following call. ``last_seq`` is the newest seq of any kind: ``after``
+        above it is a cursor ahead of the feed (a store restored from a
+        backup), which would read nothing until new rows pass it.
+
+        A row is a reference. With ``records`` each also has its ``record``,
+        as the record's own route returns it now, or None: gone, or not one
+        core can send [opensrm-bu2pg]. A core that does not know the parameter
+        yields ``ok=False, error="records_not_included"``.
+
         ``kinds`` is any of :data:`EVENT_KINDS` (``None``: every kind);
         an empty list is refused without a request (``error="no_kinds"``,
         status 0), since core reads it as 422. ``wait`` above 0 long-polls
@@ -705,7 +731,13 @@ class CoreAPIClient:
         timeout = None
         if wait > 0:
             timeout = max(self.timeout, min(wait, EVENTS_MAX_WAIT) + _LONG_POLL_MARGIN)
-        return await self._request("GET", "/events", params=params, timeout=timeout)
+        if records:
+            params.append(("include", "record"))
+        result = await self._request("GET", "/events", params=params, timeout=timeout)
+        if records and _lacks_records(result.data):
+            return APIResult(
+                ok=False, status_code=result.status_code, error=RECORDS_NOT_INCLUDED)
+        return result
 
     async def iter_events(
         self,
@@ -715,8 +747,10 @@ class CoreAPIClient:
         follow: bool = False,
         wait: int = EVENTS_MAX_WAIT,
         limit: int = 100,
+        records: bool = False,
     ) -> AsyncIterator[dict]:
-        """Yield change-feed rows after ``after``, in ``seq`` order.
+        """Yield change-feed rows after ``after``, in ``seq`` order; with
+        ``records``, each with its record (see :meth:`get_events`).
 
         With ``follow`` false (the default) it reads to the end of the feed
         and stops: a page with fewer rows than ``limit`` means there is no
@@ -731,7 +765,9 @@ class CoreAPIClient:
         4xx such as 401 or 422) or a page breaks the feed's contract (seq not
         increasing past the cursor, ``next`` not the last seq). It never
         ends silently on an error: a consumer that stopped quietly would
-        read as one with nothing to do.
+        read as one with nothing to do. It does not notice a cursor ahead of
+        the feed: a consumer that keeps one compares it with ``last_seq``
+        from ``get_events``.
         """
         if follow and wait < 1:
             raise ValueError(f"iter_events(follow=True) needs wait >= 1, not {wait}")
@@ -743,6 +779,7 @@ class CoreAPIClient:
         while True:
             result = await self.get_events(
                 after=cursor, kinds=kinds, wait=wait if follow else 0, limit=page_size,
+                records=records,
             )
             if not result.ok:
                 raise CoreAPIError(result)
