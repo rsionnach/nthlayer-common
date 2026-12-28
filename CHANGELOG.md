@@ -4,6 +4,18 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [6.7.0](https://github.com/rsionnach/nthlayer-common/compare/v6.6.0...v6.7.0) (2026-12-28)
+
+
+### Features
+
+* read the change feed with its records [opensrm-bu2pg] ([7573faf](https://github.com/rsionnach/nthlayer-common/commit/7573faf9b9f0426afa6aaad36bc9970886ac8445))
+
+
+### Documentation
+
+* say what the feed client's errors mean [opensrm-bu2pg] ([d6cc07b](https://github.com/rsionnach/nthlayer-common/commit/d6cc07baef7e45666101c8ed3cff849746dd6ab0))
+
 ## [6.6.0](https://github.com/rsionnach/nthlayer-common/compare/v6.5.1...v6.6.0) (2026-12-26)
 
 
