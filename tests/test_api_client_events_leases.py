@@ -416,6 +416,8 @@ async def test_iter_events_raises_after_yielding_what_it_read():
     ({"events": [], "next": 5, "last_seq": "9"}, "last_seq is not an integer"),
     ({"events": [], "next": 5, "last_seq": True}, "last_seq is not an integer"),
     ({"events": [], "next": 5, "last_seq": None}, "last_seq is not an integer"),
+    ({"events": [_event(6), _event(7)], "next": 7, "last_seq": 0}, "last_seq is below the last event's seq"),
+    ({"events": [_event(6), _event(7)], "next": 7, "last_seq": 6}, "last_seq is below the last event's seq"),
 ])
 async def test_iter_events_refuses_a_page_that_breaks_the_feed_contract(body, problem):
     def handler(request):
@@ -532,7 +534,7 @@ async def test_release_named_lease_sends_its_holder(status, body):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("name", ["", "a/b", "/", "respond/", ".", ".."])
+@pytest.mark.parametrize("name", ["", "a/b", "/", "respond/", ".", "..", "a\ud800"])
 async def test_a_name_the_route_cannot_carry_is_refused_unsent(name):
     """Core decodes %2F before routing, so a name with "/" reaches no route
     and gets the router's 404, which get_named_lease's caller would read as
@@ -599,7 +601,7 @@ async def test_get_assessment_reads_one_by_id():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("bad", ["", ".", "..", "jse-team/pay-slo", "/"])
+@pytest.mark.parametrize("bad", ["", ".", "..", "jse-team/pay-slo", "/", "asm-\ud800"])
 async def test_an_id_the_route_cannot_carry_is_refused_without_a_request(bad):
     """Core stores such an id, but GET /assessments/. is the whole list."""
     client = _client(lambda request: pytest.fail(f"requested {request.url}"))

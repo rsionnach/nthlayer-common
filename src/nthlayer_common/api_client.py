@@ -118,11 +118,14 @@ class CoreAPIError(Exception):
 
 def _path_segment(value: str) -> str | None:
     """*value* quoted as one URL path segment, or None if core could not route
-    it: it decodes ``%2F`` before routing, and "." and ".." are dot segments,
-    which normalise away to another route."""
+    it: it decodes ``%2F`` before routing, "." and ".." are dot segments, which
+    normalise away to another route, and a lone surrogate has no UTF-8 form."""
     if not value or "/" in value or value in (".", ".."):
         return None
-    return quote(value, safe="")
+    try:
+        return quote(value, safe="")
+    except UnicodeEncodeError:
+        return None
 
 
 def _lacks_records(body: Any) -> bool:
@@ -148,7 +151,7 @@ def _events_page_problem(body: Any, after: int) -> str | None:
         return "events is not a list"
     if isinstance(nxt, bool) or not isinstance(nxt, int):
         return "next is not an integer"
-    last_seq = body.get("last_seq", 0)
+    last_seq = body.get("last_seq", nxt)
     if isinstance(last_seq, bool) or not isinstance(last_seq, int):
         return "last_seq is not an integer"
     last = after
@@ -161,6 +164,9 @@ def _events_page_problem(body: Any, after: int) -> str | None:
         last = seq
     if nxt != last:
         return "next is not the last seq (or after, with no events)"
+    # With no events it is a cursor ahead of the feed, not a broken page.
+    if events and last_seq < nxt:
+        return "last_seq is below the last event's seq"
     return None
 
 
@@ -571,10 +577,10 @@ class CoreAPIClient:
         [opensrm-bu2pg]. A core older than the route answers a 404 of its
         router's, whose ``error`` is not ``not_found``.
 
-        An id that is empty, "." or "..", or holds a "/" is refused without a
-        request (``error="invalid_assessment_id"``, status 0): "." would
-        answer with the whole list. Read such a one from the feed, with
-        ``records``.
+        An id that is empty, "." or "..", or holds a "/" or a lone surrogate
+        is refused without a request (``error="invalid_assessment_id"``,
+        status 0): "." would answer with the whole list. The feed, with
+        ``records``, still has the record of one with a "/".
         """
         segment = _path_segment(assessment_id)
         if segment is None:
@@ -838,7 +844,8 @@ class CoreAPIClient:
     #
     # One holder per name, expiring ttl_seconds after its latest renewal by
     # core's clock. Not the case lease (acquire_lease / release_lease). A
-    # name that is empty, "." or "..", or holds a "/" is refused without a request
+    # name that is empty, "." or "..", or holds a "/" or a lone surrogate is
+    # refused without a request
     # (``error="invalid_lease_name"``, status 0): core could only answer it
     # with a routing 404, which a caller of get_named_lease would read as
     # "no one holds it".
