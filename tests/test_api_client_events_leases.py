@@ -165,7 +165,7 @@ async def test_get_events_without_records_asks_for_none():
 
 
 @pytest.mark.asyncio
-async def test_get_events_with_records_has_each_rows_or_none():
+async def test_get_events_with_records_gives_each_row_its_record_or_none():
     feed = FakeFeed([_event(3), _event(4)])
     client = _client(feed)
     result = await client.get_events(records=True)
@@ -183,6 +183,7 @@ async def test_a_core_that_ignores_include_is_refused():
     result = await client.get_events(records=True)
     assert (result.ok, result.status_code, result.error, result.data) == (
         False, 200, RECORDS_NOT_INCLUDED, None)
+    assert "5.7.0" in result.detail["message"]  # the release that has it
     with pytest.raises(CoreAPIError) as caught:
         await _drain(client.iter_events(records=True))
     assert caught.value.result.error == RECORDS_NOT_INCLUDED

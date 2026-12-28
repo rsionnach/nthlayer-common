@@ -691,7 +691,7 @@ outside `asc`/`desc` is a ValueError, before any request.
   open; no detail; core 4.6.0+; older cores send validation_error with no
   detail) or validation_error/invalid_json (body refused: schema failure
   or malformed JSON; with detail),
-  0=connection_failed); assessments (submit, get,
+  0=connection_failed); assessments (submit,
   get_assessments(*, service, kind, limit=100),
   get_assessment(assessment_id), an id that is not one path segment refused
   unsent as `invalid_assessment_id`); cases (create, get,
@@ -713,10 +713,11 @@ outside `asc`/`desc` is a ValueError, before any request.
   (put_component_state, get_component_state); monitoring
   (get_stuck_action_requests(threshold=60)); the change feed
   (`get_events(*, after=0, kinds=None, wait=0, limit=100, records=False)` —
-  GET /events, data `{events: [{seq, kind, id, op, at}], next, last_seq}`;
-  with `records` each row has its `record` (or None), and a core too old to
-  send them is refused as `records_not_included` [opensrm-bu2pg]; `kinds` repeated per
-  entry from `EVENT_KINDS`, empty `kinds` refused unsent as `no_kinds`, a
+  GET /events, data `{events: [{seq, kind, id, op, at}], next, last_seq}`
+  (no `last_seq` from a core before 5.6.4);
+  with `records` each row has its `record` (or None), and a core before 5.7.0
+  does not send them and is refused as `records_not_included`
+  [opensrm-bu2pg]; `kinds` repeated per entry from `EVENT_KINDS`, empty `kinds` refused unsent as `no_kinds`, a
   long-poll's request timeout is its wait plus a margin;
   `iter_events(*, after=0, kinds=None, follow=False, wait=30, limit=100,
   records=False)`
@@ -726,15 +727,16 @@ outside `asc`/`desc` is a ValueError, before any request.
   so a full page never reads as the end; it raises `CoreAPIError`
   (carrying the `APIResult`) on a failed call, a page that breaks the
   contract (`invalid_events_page`) or a cursor above core's `last_seq`
-  (`cursor_ahead`: its store was replaced),
+  (`cursor_ahead`: most likely its store was replaced),
   the one method that raises) [opensrm-4m8e]; named leases, not the case
   lease (`acquire_named_lease(name, holder, ttl_seconds)` — POST, takes or
   renews, data `status` `granted`|`renewed`, 409 `lease_held`;
   `get_named_lease(name)`, 404 when no one holds it;
   `release_named_lease(name, holder)`; the name is one URL-quoted path
-  segment, and a name that is empty, `.` or `..`, or holds a `/` is refused
-  unsent as `invalid_lease_name`: core decodes `%2F` before routing and the
-  dot segments normalise away, so each would get a routing 404) [opensrm-4m8e].
+  segment, and a name that is empty, `.` or `..`, or holds a `/` or a lone
+  surrogate is refused unsent as `invalid_lease_name`: core decodes `%2F`
+  before routing, the dot segments normalise away, and a lone surrogate has
+  no UTF-8 form) [opensrm-4m8e].
 
 ### Data models
 
