@@ -1,7 +1,6 @@
 """Tests for structured LLM call via Instructor."""
 
 import json
-import re
 from unittest.mock import MagicMock, patch
 
 import anthropic
@@ -97,17 +96,15 @@ class TestStructuredCallAnthropic:
 # The models that answer 400 to tool_choice any or tool, whatever the thinking
 # setting (read 2026-12-31):
 # https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools#forcing-tool-use
-REFUSES_A_FORCED_TOOL = re.compile(r"claude-(fable|mythos)-5-[12]|claude-(opus|sonnet)-5-[56]")
+REFUSES_A_FORCED_TOOL = {
+    "claude-fable-5-1", "claude-fable-5-2", "claude-mythos-5-1", "claude-mythos-5-2",
+    "claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-5", "claude-sonnet-5-6",
+}
 
 
 def _messages_api(request: httpx2.Request) -> httpx2.Response:
-    """The Messages API's answer to one structured call, forced tools refused as documented."""
+    """The Messages API's answer to one structured call."""
     body = json.loads(request.content)
-    if body["tool_choice"]["type"] in ("any", "tool") and REFUSES_A_FORCED_TOOL.fullmatch(body["model"]):
-        return httpx2.Response(400, json={"type": "error", "error": {
-            "type": "invalid_request_error",
-            "message": 'tool_choice: type "tool" and "any" are not supported for this model.',
-        }})
     return httpx2.Response(200, json={
         "id": "msg_1", "type": "message", "role": "assistant", "model": body["model"],
         "content": [{
@@ -120,11 +117,7 @@ def _messages_api(request: httpx2.Request) -> httpx2.Response:
 
 
 class TestBuiltInModel:
-    """The default model through the real Instructor and SDK; only the network is replaced.
-
-    The fake API's 400 is not reached today. It is there to fail these tests
-    when BUILT_IN_MODEL moves to a model that refuses a forced tool.
-    """
+    """The default model through the real Instructor and SDK; only the network is replaced."""
 
     @pytest.fixture(autouse=True)
     def _fake_network(self, monkeypatch):
@@ -135,12 +128,20 @@ class TestBuiltInModel:
         ))
         monkeypatch.setattr("nthlayer_common.llm_structured._get_anthropic_client", lambda: client)
 
-    def test_structured_call_is_accepted(self):
+    def test_accepts_a_forced_tool(self):
+        # By name, not by what the installed Instructor sends: 1.18.0 avoids the
+        # forced tool for some of these models, and the older versions this
+        # package admits for none.
+        provider, _, name = BUILT_IN_MODEL.partition("/")
+        assert provider == "anthropic"
+        assert name not in REFUSES_A_FORCED_TOOL
+
+    def test_structured_call_returns_the_model(self):
         result = structured_call("s", "u", EvalResult, model=BUILT_IN_MODEL, max_retries=0)
         assert isinstance(result, EvalResult)
         assert result.model_dump() == {"outcome": "success", "confidence": 0.9, "reasoning": "r"}
 
-    def test_structured_call_with_usage_is_accepted(self):
+    def test_structured_call_with_usage_returns_both(self):
         result = structured_call_with_usage("s", "u", EvalResult, model=BUILT_IN_MODEL, max_retries=0)
         assert result.data.outcome == "success"
         assert (result.usage.input_tokens, result.usage.output_tokens) == (7, 3)
