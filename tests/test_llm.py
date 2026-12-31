@@ -51,6 +51,24 @@ class TestAnthropicPath:
         assert "api.anthropic.com/v1/messages" in call_args.args[0]
         assert call_args.kwargs["headers"]["x-api-key"] == "sk-ant-test"
         assert call_args.kwargs["headers"]["anthropic-version"] == "2023-06-01"
+        assert call_args.kwargs["json"] == {
+            "model": "claude-sonnet-5",
+            "max_tokens": 4096,
+            "system": "system",
+            "messages": [{"role": "user", "content": "user"}],
+        }
+
+    def test_a_retired_model_is_an_error(self, monkeypatch):
+        # https://platform.claude.com/docs/en/api/errors: a 404 not_found_error.
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+        gone = _mock_response({"type": "error", "error": {
+            "type": "not_found_error", "message": "model: claude-sonnet-4-20250514",
+        }}, status_code=404)
+        with patch("nthlayer_common.llm.httpx.post", return_value=gone) as mock_post, \
+                pytest.raises(LLMError, match="HTTP 404") as exc:
+            llm_call("system", "user", model="anthropic/claude-sonnet-4-20250514")
+        assert exc.value.status_code == 404
+        assert mock_post.call_count == 1
 
 
 class TestDefaultModel:
@@ -301,6 +319,26 @@ class TestOpenAIPath:
         call_args = mock_post.call_args
         assert "api.openai.com/v1/chat/completions" in call_args.args[0]
         assert "Bearer sk-test" in call_args.kwargs["headers"]["Authorization"]
+        assert call_args.kwargs["json"] == {
+            "model": "gpt-4o",
+            "max_tokens": 4096,
+            "messages": [
+                {"role": "system", "content": "system"},
+                {"role": "user", "content": "user"},
+            ],
+        }
+
+    @pytest.mark.parametrize(
+        ("choices", "message"),
+        [([], "empty choices"), ([{"message": None, "finish_reason": "stop"}], "no text")],
+        ids=["no-choice", "no-message"],
+    )
+    def test_a_reply_without_a_message_is_an_error(self, monkeypatch, choices, message):
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+        reply = _mock_response({"choices": choices})
+        with patch("nthlayer_common.llm.httpx.post", return_value=reply), \
+                pytest.raises(LLMError, match=message):
+            llm_call("system", "user", model="openai/gpt-4o")
 
 
 class TestOllamaPath:
