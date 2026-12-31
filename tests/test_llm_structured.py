@@ -9,6 +9,7 @@ import instructor
 import pytest
 from pydantic import BaseModel
 
+from nthlayer_common import llm, llm_structured
 from nthlayer_common.llm import BUILT_IN_MODEL, LLMError
 from nthlayer_common.llm_structured import (
     _parse_model,
@@ -120,13 +121,21 @@ class TestBuiltInModel:
     """The default model through the real Instructor and SDK; only the network is replaced."""
 
     @pytest.fixture(autouse=True)
-    def _fake_network(self, monkeypatch):
+    def requests(self, monkeypatch) -> list[dict]:
+        """Replace the network, and list the request bodies it was sent."""
+        sent: list[dict] = []
+
+        def answer(request: httpx2.Request) -> httpx2.Response:
+            sent.append(json.loads(request.content))
+            return _messages_api(request)
+
         client = instructor.from_anthropic(anthropic.Anthropic(
             api_key="sk-ant-test",
             max_retries=0,
-            http_client=anthropic.DefaultHttpxClient(transport=httpx2.MockTransport(_messages_api)),
+            http_client=anthropic.DefaultHttpxClient(transport=httpx2.MockTransport(answer)),
         ))
         monkeypatch.setattr("nthlayer_common.llm_structured._get_anthropic_client", lambda: client)
+        return sent
 
     def test_accepts_a_forced_tool(self):
         # By name, not by what the installed Instructor sends: 1.18.0 avoids the
@@ -135,6 +144,14 @@ class TestBuiltInModel:
         provider, _, name = BUILT_IN_MODEL.partition("/")
         assert provider == "anthropic"
         assert name not in REFUSES_A_FORCED_TOOL
+
+    @pytest.mark.parametrize("call", [structured_call, structured_call_with_usage])
+    def test_is_what_a_call_that_names_no_model_sends(self, call, requests, monkeypatch):
+        assert llm_structured.DEFAULT_MODEL is llm.DEFAULT_MODEL
+        # A name no source file holds, so only DEFAULT_MODEL can have supplied it.
+        monkeypatch.setattr("nthlayer_common.llm_structured.DEFAULT_MODEL", "anthropic/claude-the-default")
+        call("s", "u", EvalResult, max_retries=0)
+        assert [body["model"] for body in requests] == ["claude-the-default"]
 
     def test_structured_call_returns_the_model(self):
         result = structured_call("s", "u", EvalResult, model=BUILT_IN_MODEL, max_retries=0)

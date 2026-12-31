@@ -10,6 +10,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 
+import nthlayer_common
 from nthlayer_common.llm import (
     BUILT_IN_MODEL,
     LLMError,
@@ -82,6 +83,20 @@ class TestDefaultModel:
     def test_gives_way_to_the_environment(self):
         assert self._default_model_in_a_new_process("openai/gpt-4o") == "openai/gpt-4o"
 
+    def test_is_exported_for_the_other_members(self):
+        assert nthlayer_common.BUILT_IN_MODEL == BUILT_IN_MODEL
+        assert "BUILT_IN_MODEL" in nthlayer_common.__all__
+
+    def test_is_what_a_call_that_names_no_model_sends(self, monkeypatch):
+        # A name no source file holds, so only DEFAULT_MODEL can have supplied it.
+        monkeypatch.setattr("nthlayer_common.llm.DEFAULT_MODEL", "anthropic/claude-the-default")
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+        reply = _mock_response({"content": [{"type": "text", "text": "ok"}], "stop_reason": "end_turn"})
+        with patch("nthlayer_common.llm.httpx.post", return_value=reply) as mock_post:
+            result = llm_call("system", "user")
+        assert mock_post.call_args.kwargs["json"]["model"] == "claude-the-default"
+        assert result.model == "claude-the-default"
+
     def test_is_the_example_when_a_key_is_given_as_the_model(self):
         with pytest.raises(LLMError, match=f"e.g. '{BUILT_IN_MODEL}'"):
             llm_call("system", "user", model="sk-ant-test")
@@ -111,6 +126,7 @@ class TestAnthropicContentBlocks:
             finally:
                 # A reply was received: asking again would pay for the same outcome.
                 assert mock_post.call_count == 1
+                assert mock_post.call_args.kwargs["json"]["max_tokens"] == kwargs.get("max_tokens", 4096)
 
     def test_text_after_a_thinking_block(self, monkeypatch):
         result = self._call(monkeypatch, {
@@ -118,6 +134,17 @@ class TestAnthropicContentBlocks:
             "stop_reason": "end_turn",
         })
         assert result.text == " the answer\n"
+
+    def test_thinking_text_is_not_part_of_the_answer(self, monkeypatch):
+        # The shape of display: "summarized".
+        result = self._call(monkeypatch, {
+            "content": [
+                {**THINKING_BLOCK, "thinking": "Let me work it out."},
+                {"type": "text", "text": "the answer"},
+            ],
+            "stop_reason": "end_turn",
+        })
+        assert result.text == "the answer"
 
     def test_every_text_block_in_order(self, monkeypatch):
         result = self._call(monkeypatch, {
@@ -187,13 +214,6 @@ class TestAnthropicContentBlocks:
                 },
             })
 
-    def test_default_max_tokens_is_what_the_workers_send(self, monkeypatch):
-        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
-        reply = _mock_response({"content": [{"type": "text", "text": "ok"}], "stop_reason": "end_turn"})
-        with patch("nthlayer_common.llm.httpx.post", return_value=reply) as mock_post:
-            llm_call("system", "user", model="anthropic/claude-sonnet-5")
-        assert mock_post.call_args.kwargs["json"]["max_tokens"] == 4096
-
 
 class TestOpenAICompatibleReplyWithoutText:
     """The same rule for every other provider: no text is an error, asked once.
@@ -204,15 +224,16 @@ class TestOpenAICompatibleReplyWithoutText:
     """
 
     @staticmethod
-    def _call(monkeypatch, choice: dict, **kwargs) -> LLMResponse:
+    def _call(monkeypatch, choice: dict, model: str = "openai/gpt-4o", **kwargs) -> LLMResponse:
         monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
         with patch(
             "nthlayer_common.llm.httpx.post", return_value=_mock_response({"choices": [choice]}),
         ) as mock_post:
             try:
-                return llm_call("system", "user", model="openai/gpt-4o", **kwargs)
+                return llm_call("system", "user", model=model, **kwargs)
             finally:
                 assert mock_post.call_count == 1
+                assert mock_post.call_args.kwargs["json"]["max_tokens"] == kwargs.get("max_tokens", 4096)
 
     @pytest.mark.parametrize("content", [None, "", "\n\n"], ids=["null", "empty", "blank"])
     def test_is_an_error_with_the_finish_reason(self, monkeypatch, content):
@@ -230,6 +251,16 @@ class TestOpenAICompatibleReplyWithoutText:
                 "finish_reason": "stop",
             })
         assert (exc.value.provider, exc.value.model) == ("openai", "gpt-4o")
+
+    @pytest.mark.parametrize(
+        "message",
+        [{"role": "assistant", "content": ""}, {"role": "assistant", "content": None, "refusal": "No."}],
+        ids=["no-text", "refusal"],
+    )
+    def test_the_error_names_the_provider_that_answered(self, monkeypatch, message):
+        with pytest.raises(LLMError) as exc:
+            self._call(monkeypatch, {"message": message, "finish_reason": "stop"}, model="ollama/llama3.1")
+        assert (exc.value.provider, exc.value.model) == ("ollama", "llama3.1")
 
     def test_a_null_refusal_is_not_one(self, monkeypatch):
         result = self._call(monkeypatch, {
