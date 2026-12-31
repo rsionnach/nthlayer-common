@@ -114,10 +114,10 @@ class TestAnthropicContentBlocks:
 
     def test_text_after_a_thinking_block(self, monkeypatch):
         result = self._call(monkeypatch, {
-            "content": [THINKING_BLOCK, {"type": "text", "text": "the answer"}],
+            "content": [THINKING_BLOCK, {"type": "text", "text": " the answer\n"}],
             "stop_reason": "end_turn",
         })
-        assert result.text == "the answer"
+        assert result.text == " the answer\n"
 
     def test_every_text_block_in_order(self, monkeypatch):
         result = self._call(monkeypatch, {
