@@ -160,6 +160,7 @@ class TestAnthropicContentBlocks:
                 "stop_reason": "refusal",
                 "stop_details": {"type": "refusal", "category": "cyber", "explanation": None},
             })
+        assert "None" not in str(exc.value)
         assert (exc.value.provider, exc.value.model) == ("anthropic", "claude-sonnet-5")
 
     @pytest.mark.parametrize(
@@ -168,6 +169,66 @@ class TestAnthropicContentBlocks:
     def test_a_refusal_without_a_category(self, monkeypatch, details):
         with pytest.raises(LLMError, match="declined.*no category given"):
             self._call(monkeypatch, {"content": [], "stop_reason": "refusal", "stop_details": details})
+
+
+    def test_a_refusal_gives_the_explanation_it_came_with(self, monkeypatch):
+        with pytest.raises(LLMError, match=r"declined the request \(bio\): Outside the usage policy\."):
+            self._call(monkeypatch, {
+                "content": [],
+                "stop_reason": "refusal",
+                "stop_details": {
+                    "type": "refusal", "category": "bio", "explanation": "Outside the usage policy.",
+                },
+            })
+
+    def test_default_max_tokens_is_what_the_workers_send(self, monkeypatch):
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+        reply = _mock_response({"content": [{"type": "text", "text": "ok"}], "stop_reason": "end_turn"})
+        with patch("nthlayer_common.llm.httpx.post", return_value=reply) as mock_post:
+            llm_call("system", "user", model="anthropic/claude-sonnet-5")
+        assert mock_post.call_args.kwargs["json"]["max_tokens"] == 4096
+
+
+class TestOpenAICompatibleReplyWithoutText:
+    """The same rule for every other provider: no text is an error, asked once.
+
+    Shapes from OpenAI's Chat Completions reference: content is null when the
+    model refuses, and finish_reason is "length" at the token limit.
+    https://platform.openai.com/docs/api-reference/chat/object
+    """
+
+    @staticmethod
+    def _call(monkeypatch, choice: dict, **kwargs) -> LLMResponse:
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+        with patch(
+            "nthlayer_common.llm.httpx.post", return_value=_mock_response({"choices": [choice]}),
+        ) as mock_post:
+            try:
+                return llm_call("system", "user", model="openai/gpt-4o", **kwargs)
+            finally:
+                assert mock_post.call_count == 1
+
+    @pytest.mark.parametrize("content", [None, ""], ids=["null", "empty"])
+    def test_is_an_error_with_the_finish_reason(self, monkeypatch, content):
+        with pytest.raises(LLMError, match="no text.*content_filter") as exc:
+            self._call(monkeypatch, {
+                "message": {"role": "assistant", "content": content}, "finish_reason": "content_filter",
+            })
+        assert "max_tokens" not in str(exc.value)
+        assert (exc.value.provider, exc.value.model) == ("openai", "gpt-4o")
+
+    def test_names_the_limit_when_it_was_reached(self, monkeypatch):
+        with pytest.raises(LLMError, match="max_tokens=123") as exc:
+            self._call(monkeypatch, {
+                "message": {"role": "assistant", "content": ""}, "finish_reason": "length",
+            }, max_tokens=123)
+        assert (exc.value.provider, exc.value.model) == ("openai", "gpt-4o")
+
+    def test_text_cut_off_at_the_limit_is_still_returned(self, monkeypatch):
+        result = self._call(monkeypatch, {
+            "message": {"role": "assistant", "content": "half an ans"}, "finish_reason": "length",
+        })
+        assert result.text == "half an ans"
 
 
 class TestOpenAIPath:

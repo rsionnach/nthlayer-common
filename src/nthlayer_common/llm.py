@@ -116,7 +116,7 @@ def llm_call(
     system: str,
     user: str,
     model: str | None = None,
-    max_tokens: int = 2000,
+    max_tokens: int = 4096,
     timeout: int | None = None,
     retry: int = 3,
 ) -> LLMResponse:
@@ -285,20 +285,30 @@ def _anthropic_text(data: dict, model: str, max_tokens: int) -> str:
     stop_reason = data.get("stop_reason")
     if stop_reason == "refusal":
         # Any text before a refusal is part of an answer the model withdrew.
-        category = (data.get("stop_details") or {}).get("category") or "no category given"
-        raise LLMError(f"Model declined the request ({category})", "anthropic", model)
+        details = data.get("stop_details") or {}
+        message = f"Model declined the request ({details.get('category') or 'no category given'})"
+        if details.get("explanation"):
+            message += f": {details['explanation']}"
+        raise LLMError(message, "anthropic", model)
 
     blocks = data.get("content", [])
     text = "".join(block["text"] for block in blocks if block.get("type") == "text")
-    if text:
-        return text
-    if stop_reason == "max_tokens":
-        raise LLMError(
+    if not text:
+        raise _no_text_error("anthropic", model, stop_reason, stop_reason == "max_tokens", max_tokens)
+    return text
+
+
+def _no_text_error(
+    provider: str, model: str, reason: str | None, hit_limit: bool, max_tokens: int
+) -> LLMError:
+    """The error for a reply that holds no text, with why the model stopped."""
+    if hit_limit:
+        return LLMError(
             f"Model returned no text: it reached max_tokens={max_tokens} first. "
             "Thinking counts toward max_tokens; pass a larger one.",
-            "anthropic", model,
+            provider, model,
         )
-    raise LLMError(f"Model returned no text (stop_reason: {stop_reason})", "anthropic", model)
+    return LLMError(f"Model returned no text (stopped: {reason})", provider, model)
 
 
 def _call_openai_compat(
@@ -347,7 +357,10 @@ def _call_openai_compat(
     choices = data.get("choices", [])
     if not choices:
         raise LLMError("Model returned empty choices", provider, model)
-    text = (choices[0].get("message") or {}).get("content", "")
+    text = (choices[0].get("message") or {}).get("content")
+    if not text:
+        finish_reason = choices[0].get("finish_reason")
+        raise _no_text_error(provider, model, finish_reason, finish_reason == "length", max_tokens)
     usage = data.get("usage", {})
     return text, usage.get("prompt_tokens"), usage.get("completion_tokens")
 
