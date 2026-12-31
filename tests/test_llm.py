@@ -91,12 +91,14 @@ class TestDefaultModel:
         # Before changing it, read docs/llm-interface.md, "The default model".
         assert BUILT_IN_MODEL == "anthropic/claude-sonnet-5"
 
-    def test_is_used_when_the_environment_names_none(self):
-        assert self._default_model_in_a_new_process(None) == BUILT_IN_MODEL
+    @pytest.mark.parametrize("module", ["llm", "llm_structured"])
+    def test_is_used_when_the_environment_names_none(self, module):
+        assert self._default_model_in_a_new_process(None, module) == BUILT_IN_MODEL
 
-    def test_is_used_when_the_variable_is_empty(self):
+    @pytest.mark.parametrize("module", ["llm", "llm_structured"])
+    def test_is_used_when_the_variable_is_empty(self, module):
         # As a compose file's ${NTHLAYER_MODEL:-} leaves it.
-        assert self._default_model_in_a_new_process("") == BUILT_IN_MODEL
+        assert self._default_model_in_a_new_process("", module) == BUILT_IN_MODEL
 
     @pytest.mark.parametrize("module", ["llm", "llm_structured"])
     def test_gives_way_to_the_environment(self, module):
