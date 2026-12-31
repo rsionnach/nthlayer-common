@@ -4,6 +4,7 @@
 import pytest
 
 from nthlayer_common.config import Config
+from nthlayer_common.llm import BUILT_IN_MODEL
 
 
 @pytest.fixture
@@ -76,11 +77,12 @@ class TestLoadDefaults:
     def test_no_file_returns_defaults(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
         monkeypatch.delenv("NTHLAYER_CONFIG", raising=False)
+        monkeypatch.delenv("NTHLAYER_MODEL", raising=False)
         config = Config.load()
         assert config.source == "defaults"
         assert config.deployment_id == "default"
         assert config.store_path == "nthlayer.db"
-        assert config.default_model == "anthropic/claude-sonnet-4-20250514"
+        assert config.default_model == BUILT_IN_MODEL
         assert config.prometheus_url is None
 
     def test_missing_sections_default_to_empty(self, tmp_path):

@@ -28,7 +28,7 @@ Two API formats cover the entire market:
 
 | Provider | Model format | API |
 |----------|-------------|-----|
-| Anthropic | `anthropic/claude-sonnet-4-20250514` | Messages API |
+| Anthropic | `anthropic/claude-sonnet-5` | Messages API |
 | OpenAI | `openai/gpt-4o` | Chat Completions |
 | Ollama | `ollama/llama3.1` | Chat Completions |
 | Azure | `azure/my-deployment` | Chat Completions |
@@ -41,7 +41,7 @@ Two API formats cover the entire market:
 ### Configuration
 
 ```bash
-NTHLAYER_MODEL="anthropic/claude-sonnet-4-20250514"   # default
+NTHLAYER_MODEL="anthropic/claude-sonnet-5"             # default
 NTHLAYER_LLM_TIMEOUT="60"                              # seconds
 ANTHROPIC_API_KEY="sk-ant-..."                         # for anthropic/* models
 OPENAI_API_KEY="sk-..."                                # for openai/*, together/*, groq/*, etc.
