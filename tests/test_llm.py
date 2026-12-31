@@ -75,6 +75,10 @@ class TestDefaultModel:
     def test_is_used_when_the_environment_names_none(self):
         assert self._default_model_in_a_new_process(None) == BUILT_IN_MODEL
 
+    def test_is_used_when_the_variable_is_empty(self):
+        # As a compose file's ${NTHLAYER_MODEL:-} leaves it.
+        assert self._default_model_in_a_new_process("") == BUILT_IN_MODEL
+
     def test_gives_way_to_the_environment(self):
         assert self._default_model_in_a_new_process("openai/gpt-4o") == "openai/gpt-4o"
 

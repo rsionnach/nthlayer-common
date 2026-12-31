@@ -38,7 +38,7 @@ from nthlayer_common._api_keys import key_refusal, looks_like_api_key, redact_mo
 # members should import it, not repeat it. What a new value must support, and
 # where else it is written, is in docs/llm-interface.md, "The default model".
 BUILT_IN_MODEL = "anthropic/claude-sonnet-5"
-DEFAULT_MODEL = os.environ.get("NTHLAYER_MODEL", BUILT_IN_MODEL)
+DEFAULT_MODEL = os.environ.get("NTHLAYER_MODEL") or BUILT_IN_MODEL
 try:
     TIMEOUT = int(os.environ.get("NTHLAYER_LLM_TIMEOUT", "60"))
 except (ValueError, TypeError):
