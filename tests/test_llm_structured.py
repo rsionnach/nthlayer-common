@@ -9,7 +9,6 @@ import instructor
 import pytest
 from pydantic import BaseModel
 
-from nthlayer_common import llm, llm_structured
 from nthlayer_common.llm import BUILT_IN_MODEL, LLMError
 from nthlayer_common.llm_structured import (
     _parse_model,
@@ -147,7 +146,6 @@ class TestBuiltInModel:
 
     @pytest.mark.parametrize("call", [structured_call, structured_call_with_usage])
     def test_is_what_a_call_that_names_no_model_sends(self, call, requests, monkeypatch):
-        assert llm_structured.DEFAULT_MODEL is llm.DEFAULT_MODEL
         # A name no source file holds, so only DEFAULT_MODEL can have supplied it.
         monkeypatch.setattr("nthlayer_common.llm_structured.DEFAULT_MODEL", "anthropic/claude-the-default")
         call("s", "u", EvalResult, max_retries=0)

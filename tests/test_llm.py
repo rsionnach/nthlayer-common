@@ -75,13 +75,13 @@ class TestDefaultModel:
     """The model used when nobody names one (opensrm-s6f4m)."""
 
     @staticmethod
-    def _default_model_in_a_new_process(env_model: str | None) -> str:
+    def _default_model_in_a_new_process(env_model: str | None, module: str = "llm") -> str:
         # Read at import, so each case needs a process of its own.
         env = {k: v for k, v in os.environ.items() if k != "NTHLAYER_MODEL"}
         if env_model is not None:
             env["NTHLAYER_MODEL"] = env_model
         done = subprocess.run(
-            [sys.executable, "-c", "from nthlayer_common.llm import DEFAULT_MODEL; print(DEFAULT_MODEL)"],
+            [sys.executable, "-c", f"from nthlayer_common.{module} import DEFAULT_MODEL; print(DEFAULT_MODEL)"],
             env=env, capture_output=True, text=True, check=True,
         )
         return done.stdout.strip()
@@ -98,8 +98,9 @@ class TestDefaultModel:
         # As a compose file's ${NTHLAYER_MODEL:-} leaves it.
         assert self._default_model_in_a_new_process("") == BUILT_IN_MODEL
 
-    def test_gives_way_to_the_environment(self):
-        assert self._default_model_in_a_new_process("openai/gpt-4o") == "openai/gpt-4o"
+    @pytest.mark.parametrize("module", ["llm", "llm_structured"])
+    def test_gives_way_to_the_environment(self, module):
+        assert self._default_model_in_a_new_process("openai/gpt-4o", module) == "openai/gpt-4o"
 
     def test_is_exported_for_the_other_members(self):
         assert nthlayer_common.BUILT_IN_MODEL == BUILT_IN_MODEL
@@ -192,8 +193,14 @@ class TestAnthropicContentBlocks:
 
     @pytest.mark.parametrize(
         "content",
-        [[], [THINKING_BLOCK], [{"type": "text", "text": ""}], [{"type": "text", "text": "\n\n"}]],
-        ids=["none", "thinking", "empty-text", "blank-text"],
+        [
+            [],
+            [THINKING_BLOCK],
+            [{**THINKING_BLOCK, "thinking": "Let me work it out."}],
+            [{"type": "text", "text": ""}],
+            [{"type": "text", "text": "\n\n"}],
+        ],
+        ids=["none", "thinking", "thinking-with-text", "empty-text", "blank-text"],
     )
     def test_no_text_is_an_error_not_an_empty_answer(self, monkeypatch, content):
         with pytest.raises(LLMError, match="no text.*end_turn") as exc:
@@ -262,10 +269,11 @@ class TestOpenAICompatibleReplyWithoutText:
         assert "max_tokens" not in str(exc.value)
         assert (exc.value.provider, exc.value.model) == ("openai", "gpt-4o")
 
-    def test_a_refusal_gives_its_reason(self, monkeypatch):
+    @pytest.mark.parametrize("content", [None, "Here is how"], ids=["no-content", "after-some-text"])
+    def test_a_refusal_gives_its_reason(self, monkeypatch, content):
         with pytest.raises(LLMError, match=r"declined the request: I can't help with that\.") as exc:
             self._call(monkeypatch, {
-                "message": {"role": "assistant", "content": None, "refusal": "I can't help with that."},
+                "message": {"role": "assistant", "content": content, "refusal": "I can't help with that."},
                 "finish_reason": "stop",
             })
         assert (exc.value.provider, exc.value.model) == ("openai", "gpt-4o")
