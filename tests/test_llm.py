@@ -146,7 +146,9 @@ class TestAnthropicContentBlocks:
         assert exc.value.model == "claude-sonnet-5"
 
     @pytest.mark.parametrize(
-        "content", [[], [THINKING_BLOCK], [{"type": "text", "text": ""}]], ids=["none", "thinking", "empty-text"],
+        "content",
+        [[], [THINKING_BLOCK], [{"type": "text", "text": ""}], [{"type": "text", "text": "\n\n"}]],
+        ids=["none", "thinking", "empty-text", "blank-text"],
     )
     def test_no_text_is_an_error_not_an_empty_answer(self, monkeypatch, content):
         with pytest.raises(LLMError, match="no text.*end_turn") as exc:
@@ -212,7 +214,7 @@ class TestOpenAICompatibleReplyWithoutText:
             finally:
                 assert mock_post.call_count == 1
 
-    @pytest.mark.parametrize("content", [None, ""], ids=["null", "empty"])
+    @pytest.mark.parametrize("content", [None, "", "\n\n"], ids=["null", "empty", "blank"])
     def test_is_an_error_with_the_finish_reason(self, monkeypatch, content):
         with pytest.raises(LLMError, match="no text.*content_filter") as exc:
             self._call(monkeypatch, {
@@ -220,6 +222,21 @@ class TestOpenAICompatibleReplyWithoutText:
             })
         assert "max_tokens" not in str(exc.value)
         assert (exc.value.provider, exc.value.model) == ("openai", "gpt-4o")
+
+    def test_a_refusal_gives_its_reason(self, monkeypatch):
+        with pytest.raises(LLMError, match=r"declined the request: I can't help with that\.") as exc:
+            self._call(monkeypatch, {
+                "message": {"role": "assistant", "content": None, "refusal": "I can't help with that."},
+                "finish_reason": "stop",
+            })
+        assert (exc.value.provider, exc.value.model) == ("openai", "gpt-4o")
+
+    def test_a_null_refusal_is_not_one(self, monkeypatch):
+        result = self._call(monkeypatch, {
+            "message": {"role": "assistant", "content": " the answer\n", "refusal": None},
+            "finish_reason": "stop",
+        })
+        assert result.text == " the answer\n"
 
     def test_names_the_limit_when_it_was_reached(self, monkeypatch):
         with pytest.raises(LLMError, match="max_tokens=123") as exc:

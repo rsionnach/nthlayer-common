@@ -126,8 +126,8 @@ def llm_call(
     Model format: "provider/model-name"
     Returns LLMResponse with the text content, model, and provider.
     Raises LLMError on failure with provider/model context, on a reply with
-    no text and, from Anthropic, on a refusal. A model that thinks spends part
-    of max_tokens on thinking.
+    no text and on a refusal. A model that thinks spends part of max_tokens,
+    and of the timeout, on thinking.
 
     Transient errors (429, 502, 503, 408, connection errors, timeouts)
     are retried with exponential backoff and full jitter. Permanent errors
@@ -294,7 +294,7 @@ def _anthropic_text(data: dict, model: str, max_tokens: int) -> str:
 
     blocks = data.get("content", [])
     text = "".join(block["text"] for block in blocks if block.get("type") == "text")
-    if not text:
+    if not text.strip():
         raise _no_text_error("anthropic", model, stop_reason, stop_reason == "max_tokens", max_tokens)
     return text
 
@@ -358,8 +358,11 @@ def _call_openai_compat(
     choices = data.get("choices", [])
     if not choices:
         raise LLMError("Model returned empty choices", provider, model)
-    text = (choices[0].get("message") or {}).get("content")
-    if not text:
+    message = choices[0].get("message") or {}
+    if message.get("refusal"):
+        raise LLMError(f"Model declined the request: {message['refusal']}", provider, model)
+    text = message.get("content") or ""
+    if not text.strip():
         finish_reason = choices[0].get("finish_reason")
         raise _no_text_error(provider, model, finish_reason, finish_reason == "length", max_tokens)
     usage = data.get("usage", {})

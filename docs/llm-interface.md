@@ -85,13 +85,14 @@ site that the new model:
 
 Current Anthropic models think before they answer unless told not to, and
 `llm_call` does not tell them. Thinking counts toward `max_tokens` (default
-4096) and is never part of `LLMResponse.text`, which joins the reply's text
-blocks. From any provider, a reply with no text raises `LLMError`, never
-returns `""`, and is not retried: the message says why the model stopped, and
-names `max_tokens` when the limit was reached first. An Anthropic refusal
-(`stop_reason: "refusal"`) raises too, even when some text came before it,
-with its category and explanation. Text cut off at `max_tokens` is returned
-as it is.
+4096) and takes time: raise `NTHLAYER_LLM_TIMEOUT` if calls time out. It is
+never part of `LLMResponse.text`, which joins the reply's text blocks. From
+any provider, a reply with no text, or only whitespace, raises `LLMError` and
+is not retried: the message says why the model stopped, and names
+`max_tokens` when the limit was reached first. A refusal (Anthropic's
+`stop_reason: "refusal"`, or `message.refusal`) raises too, with the reason
+given, even when some text came before it. Text cut off at `max_tokens` is
+returned as it is.
 
 ## Retry behaviour (`llm_call` default `retry=3`)
 
