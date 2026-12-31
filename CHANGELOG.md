@@ -4,6 +4,15 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [6.7.1](https://github.com/rsionnach/nthlayer-common/compare/v6.7.0...v6.7.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* an empty NTHLAYER_MODEL means the default model (opensrm-s6f4m) ([28f1d15](https://github.com/rsionnach/nthlayer-common/commit/28f1d151a7a18feb5557ea15cd03482ba579f251))
+* default to claude-sonnet-5, read replies by type (opensrm-s6f4m) ([ee8e713](https://github.com/rsionnach/nthlayer-common/commit/ee8e7137191353116a2df9bfbadbdc995fc262be))
+* no reply without text passes as an answer (opensrm-s6f4m) ([68f68ce](https://github.com/rsionnach/nthlayer-common/commit/68f68ce658fd9580a7a3f2f6d16827f7760b3eec))
+
 ## [6.7.0](https://github.com/rsionnach/nthlayer-common/compare/v6.6.0...v6.7.0) (2026-12-28)
 
 
