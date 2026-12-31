@@ -28,9 +28,10 @@ Two public surfaces in `nthlayer_common.llm` and
 
 ## The default model
 
-`nthlayer_common.llm.BUILT_IN_MODEL` is used when nothing names a model.
-Other members import it rather than repeat it. `DEFAULT_MODEL` is the same
-value with `NTHLAYER_MODEL` applied, read once at import.
+`nthlayer_common.BUILT_IN_MODEL` is used when nothing names a model. Other
+members should import it, not repeat it. `nthlayer_common.llm.DEFAULT_MODEL`
+is the same value with `NTHLAYER_MODEL` applied, read once at import. The
+value is also written in this file, in `README.md` and in `tests/test_llm.py`.
 
 It is `anthropic/claude-sonnet-5` (opensrm-s6f4m, 2026-12-31). The previous
 default, `claude-sonnet-4-20250514`, was retired on 2026-06-15, and the API
@@ -43,9 +44,9 @@ site that the new model:
   output from most models. Sonnet 5.5 and 5.6, Opus 5.5 and 5.6, and Fable
   and Mythos 5.1 and 5.2 answer 400 to one
   ([define tools](https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools#forcing-tool-use)).
-  Instructor 1.18.0 avoids it for the 5.5 and 5.1 models only, so structured
-  calls to the others fail, also when `NTHLAYER_MODEL` names them
-  (opensrm-8uria).
+  Instructor 1.18.0 avoids it for the 5.5 and 5.1 models only, and 1.15.1 to
+  1.17.0 for none of them. Setting `NTHLAYER_MODEL` to one that is not avoided
+  makes every structured call fail (opensrm-8uria).
 
 ## Default base URLs by provider
 
@@ -80,15 +81,17 @@ site that the new model:
   splitting `<key>/name` at the slash puts the key there.
   `cause` is not scrubbed.
 
-## Replies without text (`llm_call`, Anthropic)
+## Replies without text (`llm_call`)
 
-Current models think before they answer unless told not to, and `llm_call`
-does not tell them. Thinking counts toward `max_tokens` and is never part of
-`LLMResponse.text`, which joins the reply's text blocks. A reply with no text
-raises `LLMError`, never returns `""`, and is not retried: the message gives
-the stop reason, and names `max_tokens` when the limit was reached first. A
-refusal (`stop_reason: "refusal"`) raises too, even when some text came
-before it. Text cut off at `max_tokens` is returned as it is.
+Current Anthropic models think before they answer unless told not to, and
+`llm_call` does not tell them. Thinking counts toward `max_tokens` (default
+4096) and is never part of `LLMResponse.text`, which joins the reply's text
+blocks. From any provider, a reply with no text raises `LLMError`, never
+returns `""`, and is not retried: the message says why the model stopped, and
+names `max_tokens` when the limit was reached first. An Anthropic refusal
+(`stop_reason: "refusal"`) raises too, even when some text came before it,
+with its category and explanation. Text cut off at `max_tokens` is returned
+as it is.
 
 ## Retry behaviour (`llm_call` default `retry=3`)
 

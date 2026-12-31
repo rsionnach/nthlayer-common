@@ -120,7 +120,11 @@ def _messages_api(request: httpx2.Request) -> httpx2.Response:
 
 
 class TestBuiltInModel:
-    """The default model through the real Instructor and SDK; only the network is replaced."""
+    """The default model through the real Instructor and SDK; only the network is replaced.
+
+    The fake API's 400 is not reached today. It is there to fail these tests
+    when BUILT_IN_MODEL moves to a model that refuses a forced tool.
+    """
 
     @pytest.fixture(autouse=True)
     def _fake_network(self, monkeypatch):

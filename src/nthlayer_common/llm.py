@@ -35,8 +35,8 @@ import httpx
 from nthlayer_common._api_keys import key_refusal, looks_like_api_key, redact_model, scrub_call
 
 # The model used when nothing names one: no argument, no NTHLAYER_MODEL. Other
-# members import it instead of repeating it, so a retirement is one change here.
-# What a new value must support is in docs/llm-interface.md, "The default model".
+# members should import it, not repeat it. What a new value must support, and
+# where else it is written, is in docs/llm-interface.md, "The default model".
 BUILT_IN_MODEL = "anthropic/claude-sonnet-5"
 DEFAULT_MODEL = os.environ.get("NTHLAYER_MODEL", BUILT_IN_MODEL)
 try:
@@ -125,8 +125,9 @@ def llm_call(
 
     Model format: "provider/model-name"
     Returns LLMResponse with the text content, model, and provider.
-    Raises LLMError on failure with provider/model context, and on a reply
-    with no text. A model that thinks spends part of max_tokens on thinking.
+    Raises LLMError on failure with provider/model context, on a reply with
+    no text and, from Anthropic, on a refusal. A model that thinks spends part
+    of max_tokens on thinking.
 
     Transient errors (429, 502, 503, 408, connection errors, timeouts)
     are retried with exponential backoff and full jitter. Permanent errors
@@ -275,7 +276,7 @@ def _call_anthropic(system: str, user: str, model: str, max_tokens: int, timeout
 
 
 def _anthropic_text(data: dict, model: str, max_tokens: int) -> str:
-    """The text of a Messages API reply, or an LLMError when it has none.
+    """The text of a Messages API reply; LLMError when it has none or is a refusal.
 
     Blocks are picked by type, never by position: current models think by
     default, so a reply can start with a thinking block, whose text is empty
