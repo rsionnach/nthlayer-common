@@ -78,6 +78,10 @@ class TestDefaultModel:
     def test_gives_way_to_the_environment(self):
         assert self._default_model_in_a_new_process("openai/gpt-4o") == "openai/gpt-4o"
 
+    def test_is_the_example_when_a_key_is_given_as_the_model(self):
+        with pytest.raises(LLMError, match=f"e.g. '{BUILT_IN_MODEL}'"):
+            llm_call("system", "user", model="sk-ant-test")
+
 
 # Response shapes from Anthropic's Messages API docs: every content block has a
 # type, a thinking block's text is empty unless the request asks for it, and
@@ -144,17 +148,19 @@ class TestAnthropicContentBlocks:
         with pytest.raises(LLMError, match="no text.*end_turn") as exc:
             self._call(monkeypatch, {"content": content, "stop_reason": "end_turn"})
         assert "max_tokens" not in str(exc.value)
+        assert (exc.value.provider, exc.value.model) == ("anthropic", "claude-sonnet-5")
 
     @pytest.mark.parametrize(
         "content", [[], [{"type": "text", "text": "Here is how"}]], ids=["before-any-text", "part-way"],
     )
     def test_a_refusal_is_an_error_even_with_partial_text(self, monkeypatch, content):
-        with pytest.raises(LLMError, match="declined.*cyber"):
+        with pytest.raises(LLMError, match="declined.*cyber") as exc:
             self._call(monkeypatch, {
                 "content": content,
                 "stop_reason": "refusal",
                 "stop_details": {"type": "refusal", "category": "cyber", "explanation": None},
             })
+        assert (exc.value.provider, exc.value.model) == ("anthropic", "claude-sonnet-5")
 
     @pytest.mark.parametrize(
         "details", [None, {"type": "refusal", "category": None, "explanation": None}], ids=["no-details", "no-category"],

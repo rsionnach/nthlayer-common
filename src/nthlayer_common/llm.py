@@ -288,7 +288,7 @@ def _anthropic_text(data: dict, model: str, max_tokens: int) -> str:
         category = (data.get("stop_details") or {}).get("category") or "no category given"
         raise LLMError(f"Model declined the request ({category})", "anthropic", model)
 
-    blocks = data.get("content") or []
+    blocks = data.get("content", [])
     text = "".join(block["text"] for block in blocks if block.get("type") == "text")
     if text:
         return text
