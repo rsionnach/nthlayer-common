@@ -137,11 +137,11 @@ class TestLLMCallStub:
         import httpx
         mock_resp = httpx.Response(
             status_code=200,
-            json={"content": [{"text": "real"}], "usage": {}},
+            json={"content": [{"type": "text", "text": "real"}], "usage": {}},
             request=httpx.Request("POST", "https://mock"),
         )
         with patch("nthlayer_common.llm.httpx.post", return_value=mock_resp) as mock_post:
-            llm_call("sys", "user", model="anthropic/claude-sonnet-4-20250514")
+            llm_call("sys", "user", model="anthropic/claude-sonnet-5")
         mock_post.assert_called_once()
 
     def test_returned_model_falls_back_when_none(self, monkeypatch):

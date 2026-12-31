@@ -324,7 +324,7 @@ def emit_llm_event(
     of which model. Every LLM call should emit this.
 
     Args:
-        model: The model name (e.g., "claude-sonnet-4-20250514"). An API
+        model: The model name (e.g., "claude-sonnet-5"). An API
             key mis-set as the model is emitted redacted, and redacted
             wherever ``error`` quotes it (opensrm-7um7). So is ``provider``,
             where a key followed by a slash ends up.

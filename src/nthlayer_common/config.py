@@ -25,6 +25,8 @@ from typing import Any
 
 import yaml
 
+from nthlayer_common.llm import BUILT_IN_MODEL
+
 
 @dataclass
 class Config:
@@ -151,7 +153,7 @@ class Config:
     @property
     def default_model(self) -> str:
         """Convenience: the default LLM model."""
-        return self.llm.get("default_model", "anthropic/claude-sonnet-4-20250514")
+        return self.llm.get("default_model", BUILT_IN_MODEL)
 
     @property
     def prometheus_url(self) -> str | None:

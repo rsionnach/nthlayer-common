@@ -2,12 +2,17 @@
 """Unit tests for the unified LLM wrapper."""
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 from unittest.mock import patch
 
 import httpx
 import pytest
 
+import nthlayer_common
 from nthlayer_common.llm import (
+    BUILT_IN_MODEL,
     LLMError,
     LLMResponse,
     _guess_provider,
@@ -31,21 +36,279 @@ class TestAnthropicPath:
     def test_successful_call(self, monkeypatch):
         monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
         mock_resp = _mock_response({
-            "content": [{"text": "hello from claude"}],
+            "content": [{"type": "text", "text": "hello from claude"}],
             "usage": {"input_tokens": 100, "output_tokens": 50},
         })
 
         with patch("nthlayer_common.llm.httpx.post", return_value=mock_resp) as mock_post:
-            result = llm_call("system", "user", model="anthropic/claude-sonnet-4-20250514")
+            result = llm_call("system", "user", model="anthropic/claude-sonnet-5")
 
         assert result.text == "hello from claude"
         assert result.provider == "anthropic"
-        assert result.model == "claude-sonnet-4-20250514"
+        assert result.model == "claude-sonnet-5"
 
         call_args = mock_post.call_args
         assert "api.anthropic.com/v1/messages" in call_args.args[0]
         assert call_args.kwargs["headers"]["x-api-key"] == "sk-ant-test"
         assert call_args.kwargs["headers"]["anthropic-version"] == "2023-06-01"
+        assert call_args.kwargs["json"] == {
+            "model": "claude-sonnet-5",
+            "max_tokens": 4096,
+            "system": "system",
+            "messages": [{"role": "user", "content": "user"}],
+        }
+
+    def test_a_retired_model_is_an_error(self, monkeypatch):
+        # https://platform.claude.com/docs/en/api/errors: a 404 not_found_error.
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+        gone = _mock_response({"type": "error", "error": {
+            "type": "not_found_error", "message": "model: claude-sonnet-4-20250514",
+        }}, status_code=404)
+        with patch("nthlayer_common.llm.httpx.post", return_value=gone) as mock_post, \
+                pytest.raises(LLMError, match="HTTP 404") as exc:
+            llm_call("system", "user", model="anthropic/claude-sonnet-4-20250514")
+        assert exc.value.status_code == 404
+        assert mock_post.call_count == 1
+
+
+class TestDefaultModel:
+    """The model used when nobody names one (opensrm-s6f4m)."""
+
+    @staticmethod
+    def _default_model_in_a_new_process(env_model: str | None, module: str = "llm") -> str:
+        # Read at import, so each case needs a process of its own.
+        env = {k: v for k, v in os.environ.items() if k != "NTHLAYER_MODEL"}
+        if env_model is not None:
+            env["NTHLAYER_MODEL"] = env_model
+        done = subprocess.run(
+            [sys.executable, "-c", f"from nthlayer_common.{module} import DEFAULT_MODEL; print(DEFAULT_MODEL)"],
+            env=env, capture_output=True, text=True, check=True,
+        )
+        return done.stdout.strip()
+
+    def test_is_sonnet_5(self):
+        # A literal on purpose: changing the default is a decision, not a refactor.
+        # Before changing it, read docs/llm-interface.md, "The default model".
+        assert BUILT_IN_MODEL == "anthropic/claude-sonnet-5"
+
+    @pytest.mark.parametrize("module", ["llm", "llm_structured"])
+    def test_is_used_when_the_environment_names_none(self, module):
+        assert self._default_model_in_a_new_process(None, module) == BUILT_IN_MODEL
+
+    @pytest.mark.parametrize("module", ["llm", "llm_structured"])
+    def test_is_used_when_the_variable_is_empty(self, module):
+        # As a compose file's ${NTHLAYER_MODEL:-} leaves it.
+        assert self._default_model_in_a_new_process("", module) == BUILT_IN_MODEL
+
+    @pytest.mark.parametrize("module", ["llm", "llm_structured"])
+    def test_gives_way_to_the_environment(self, module):
+        assert self._default_model_in_a_new_process("openai/gpt-4o", module) == "openai/gpt-4o"
+
+    def test_is_exported_for_the_other_members(self):
+        assert nthlayer_common.BUILT_IN_MODEL == BUILT_IN_MODEL
+        assert "BUILT_IN_MODEL" in nthlayer_common.__all__
+
+    def test_is_what_a_call_that_names_no_model_sends(self, monkeypatch):
+        # A name no source file holds, so only DEFAULT_MODEL can have supplied it.
+        monkeypatch.setattr("nthlayer_common.llm.DEFAULT_MODEL", "anthropic/claude-the-default")
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+        reply = _mock_response({"content": [{"type": "text", "text": "ok"}], "stop_reason": "end_turn"})
+        with patch("nthlayer_common.llm.httpx.post", return_value=reply) as mock_post:
+            result = llm_call("system", "user")
+        assert mock_post.call_args.kwargs["json"]["model"] == "claude-the-default"
+        assert result.model == "claude-the-default"
+
+    def test_is_the_example_when_a_key_is_given_as_the_model(self):
+        with pytest.raises(LLMError, match=f"e.g. '{BUILT_IN_MODEL}'"):
+            llm_call("system", "user", model="sk-ant-test")
+
+
+# Response shapes from Anthropic's Messages API docs: every content block has a
+# type, a thinking block's text is empty unless the request asks for it, and
+# stop_details is null except on a refusal.
+# https://platform.claude.com/docs/en/build-with-claude/thinking
+# https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback
+THINKING_BLOCK = {"type": "thinking", "thinking": "", "signature": "c2lnbmF0dXJl"}
+
+
+class TestAnthropicContentBlocks:
+    """Current models think by default, so the text is not always the first block."""
+
+    @staticmethod
+    def _call(monkeypatch, body: dict, **kwargs) -> LLMResponse:
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+        usage = {"input_tokens": 10, "output_tokens": 5}
+        with patch(
+            "nthlayer_common.llm.httpx.post",
+            return_value=_mock_response({"stop_details": None, "usage": usage, **body}),
+        ) as mock_post:
+            try:
+                return llm_call("system", "user", model="anthropic/claude-sonnet-5", **kwargs)
+            finally:
+                # A reply was received: asking again would pay for the same outcome.
+                assert mock_post.call_count == 1
+                assert mock_post.call_args.kwargs["json"]["max_tokens"] == kwargs.get("max_tokens", 4096)
+
+    def test_text_after_a_thinking_block(self, monkeypatch):
+        result = self._call(monkeypatch, {
+            "content": [THINKING_BLOCK, {"type": "text", "text": " the answer\n"}],
+            "stop_reason": "end_turn",
+        })
+        assert result.text == " the answer\n"
+
+    def test_thinking_text_is_not_part_of_the_answer(self, monkeypatch):
+        # The shape of display: "summarized".
+        result = self._call(monkeypatch, {
+            "content": [
+                {**THINKING_BLOCK, "thinking": "Let me work it out."},
+                {"type": "text", "text": "the answer"},
+            ],
+            "stop_reason": "end_turn",
+        })
+        assert result.text == "the answer"
+
+    def test_every_text_block_in_order(self, monkeypatch):
+        result = self._call(monkeypatch, {
+            "content": [
+                {"type": "text", "text": "first, "},
+                THINKING_BLOCK,
+                {"type": "text", "text": "second"},
+            ],
+            "stop_reason": "end_turn",
+        })
+        assert result.text == "first, second"
+
+    def test_text_cut_off_at_max_tokens_is_still_returned(self, monkeypatch):
+        result = self._call(monkeypatch, {
+            "content": [THINKING_BLOCK, {"type": "text", "text": "half an ans"}],
+            "stop_reason": "max_tokens",
+        })
+        assert result.text == "half an ans"
+
+    def test_max_tokens_spent_on_thinking_is_an_error_naming_the_limit(self, monkeypatch):
+        with pytest.raises(LLMError, match="max_tokens=123") as exc:
+            self._call(
+                monkeypatch, {"content": [THINKING_BLOCK], "stop_reason": "max_tokens"}, max_tokens=123,
+            )
+        assert exc.value.provider == "anthropic"
+        assert exc.value.model == "claude-sonnet-5"
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            [],
+            [THINKING_BLOCK],
+            [{**THINKING_BLOCK, "thinking": "Let me work it out."}],
+            [{"type": "text", "text": ""}],
+            [{"type": "text", "text": "\n\n"}],
+        ],
+        ids=["none", "thinking", "thinking-with-text", "empty-text", "blank-text"],
+    )
+    def test_no_text_is_an_error_not_an_empty_answer(self, monkeypatch, content):
+        with pytest.raises(LLMError, match="no text.*end_turn") as exc:
+            self._call(monkeypatch, {"content": content, "stop_reason": "end_turn"})
+        assert "max_tokens" not in str(exc.value)
+        assert (exc.value.provider, exc.value.model) == ("anthropic", "claude-sonnet-5")
+
+    @pytest.mark.parametrize(
+        "content", [[], [{"type": "text", "text": "Here is how"}]], ids=["before-any-text", "part-way"],
+    )
+    def test_a_refusal_is_an_error_even_with_partial_text(self, monkeypatch, content):
+        with pytest.raises(LLMError, match="declined.*cyber") as exc:
+            self._call(monkeypatch, {
+                "content": content,
+                "stop_reason": "refusal",
+                "stop_details": {"type": "refusal", "category": "cyber", "explanation": None},
+            })
+        assert "None" not in str(exc.value)
+        assert (exc.value.provider, exc.value.model) == ("anthropic", "claude-sonnet-5")
+
+    @pytest.mark.parametrize(
+        "details", [None, {"type": "refusal", "category": None, "explanation": None}], ids=["no-details", "no-category"],
+    )
+    def test_a_refusal_without_a_category(self, monkeypatch, details):
+        with pytest.raises(LLMError, match="declined.*no category given"):
+            self._call(monkeypatch, {"content": [], "stop_reason": "refusal", "stop_details": details})
+
+
+    def test_a_refusal_gives_the_explanation_it_came_with(self, monkeypatch):
+        with pytest.raises(LLMError, match=r"declined the request \(bio\): Outside the usage policy\."):
+            self._call(monkeypatch, {
+                "content": [],
+                "stop_reason": "refusal",
+                "stop_details": {
+                    "type": "refusal", "category": "bio", "explanation": "Outside the usage policy.",
+                },
+            })
+
+
+class TestOpenAICompatibleReplyWithoutText:
+    """The same rule for every other provider: no text is an error, asked once.
+
+    Shapes from OpenAI's Chat Completions reference: content is null when the
+    model refuses, and finish_reason is "length" at the token limit.
+    https://platform.openai.com/docs/api-reference/chat/object
+    """
+
+    @staticmethod
+    def _call(monkeypatch, choice: dict, model: str = "openai/gpt-4o", **kwargs) -> LLMResponse:
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+        with patch(
+            "nthlayer_common.llm.httpx.post", return_value=_mock_response({"choices": [choice]}),
+        ) as mock_post:
+            try:
+                return llm_call("system", "user", model=model, **kwargs)
+            finally:
+                assert mock_post.call_count == 1
+                assert mock_post.call_args.kwargs["json"]["max_tokens"] == kwargs.get("max_tokens", 4096)
+
+    @pytest.mark.parametrize("content", [None, "", "\n\n"], ids=["null", "empty", "blank"])
+    def test_is_an_error_with_the_finish_reason(self, monkeypatch, content):
+        with pytest.raises(LLMError, match="no text.*content_filter") as exc:
+            self._call(monkeypatch, {
+                "message": {"role": "assistant", "content": content}, "finish_reason": "content_filter",
+            })
+        assert "max_tokens" not in str(exc.value)
+        assert (exc.value.provider, exc.value.model) == ("openai", "gpt-4o")
+
+    @pytest.mark.parametrize("content", [None, "Here is how"], ids=["no-content", "after-some-text"])
+    def test_a_refusal_gives_its_reason(self, monkeypatch, content):
+        with pytest.raises(LLMError, match=r"declined the request: I can't help with that\.") as exc:
+            self._call(monkeypatch, {
+                "message": {"role": "assistant", "content": content, "refusal": "I can't help with that."},
+                "finish_reason": "stop",
+            })
+        assert (exc.value.provider, exc.value.model) == ("openai", "gpt-4o")
+
+    @pytest.mark.parametrize(
+        "message",
+        [{"role": "assistant", "content": ""}, {"role": "assistant", "content": None, "refusal": "No."}],
+        ids=["no-text", "refusal"],
+    )
+    def test_the_error_names_the_provider_that_answered(self, monkeypatch, message):
+        with pytest.raises(LLMError) as exc:
+            self._call(monkeypatch, {"message": message, "finish_reason": "stop"}, model="ollama/llama3.1")
+        assert (exc.value.provider, exc.value.model) == ("ollama", "llama3.1")
+
+    def test_a_null_refusal_is_not_one(self, monkeypatch):
+        result = self._call(monkeypatch, {
+            "message": {"role": "assistant", "content": " the answer\n", "refusal": None},
+            "finish_reason": "stop",
+        })
+        assert result.text == " the answer\n"
+
+    def test_names_the_limit_when_it_was_reached(self, monkeypatch):
+        with pytest.raises(LLMError, match="max_tokens=123") as exc:
+            self._call(monkeypatch, {
+                "message": {"role": "assistant", "content": ""}, "finish_reason": "length",
+            }, max_tokens=123)
+        assert (exc.value.provider, exc.value.model) == ("openai", "gpt-4o")
+
+    def test_text_cut_off_at_the_limit_is_still_returned(self, monkeypatch):
+        result = self._call(monkeypatch, {
+            "message": {"role": "assistant", "content": "half an ans"}, "finish_reason": "length",
+        })
+        assert result.text == "half an ans"
 
 
 class TestOpenAIPath:
@@ -66,6 +329,26 @@ class TestOpenAIPath:
         call_args = mock_post.call_args
         assert "api.openai.com/v1/chat/completions" in call_args.args[0]
         assert "Bearer sk-test" in call_args.kwargs["headers"]["Authorization"]
+        assert call_args.kwargs["json"] == {
+            "model": "gpt-4o",
+            "max_tokens": 4096,
+            "messages": [
+                {"role": "system", "content": "system"},
+                {"role": "user", "content": "user"},
+            ],
+        }
+
+    @pytest.mark.parametrize(
+        ("choices", "message"),
+        [([], "empty choices"), ([{"message": None, "finish_reason": "stop"}], "no text")],
+        ids=["no-choice", "no-message"],
+    )
+    def test_a_reply_without_a_message_is_an_error(self, monkeypatch, choices, message):
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+        reply = _mock_response({"choices": choices})
+        with patch("nthlayer_common.llm.httpx.post", return_value=reply), \
+                pytest.raises(LLMError, match=message):
+            llm_call("system", "user", model="openai/gpt-4o")
 
 
 class TestOllamaPath:
@@ -98,7 +381,7 @@ class TestMissingAPIKey:
         monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
 
         with pytest.raises(LLMError, match="ANTHROPIC_API_KEY not set"):
-            llm_call("system", "user", model="anthropic/claude-sonnet-4-20250514")
+            llm_call("system", "user", model="anthropic/claude-sonnet-5")
 
 
 class TestTimeout:
@@ -109,7 +392,7 @@ class TestTimeout:
             patch("nthlayer_common.llm.httpx.post", side_effect=httpx.TimeoutException("timed out")),
             pytest.raises(LLMError, match="Timeout"),
         ):
-            llm_call("system", "user", model="anthropic/claude-sonnet-4-20250514", timeout=5, retry=0)
+            llm_call("system", "user", model="anthropic/claude-sonnet-5", timeout=5, retry=0)
 
 
 class TestHTTPError:
@@ -130,7 +413,7 @@ class TestHTTPError:
 
 class TestGuessProvider:
     def test_claude_is_anthropic(self):
-        assert _guess_provider("claude-sonnet-4-20250514") == "anthropic"
+        assert _guess_provider("claude-sonnet-5") == "anthropic"
 
     def test_gpt_is_openai(self):
         assert _guess_provider("gpt-4o") == "openai"
@@ -167,12 +450,12 @@ class TestLLMResponseFields:
     def test_token_counts_from_anthropic(self, monkeypatch):
         monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
         mock_resp = _mock_response({
-            "content": [{"text": "hello"}],
+            "content": [{"type": "text", "text": "hello"}],
             "usage": {"input_tokens": 150, "output_tokens": 75},
         })
 
         with patch("nthlayer_common.llm.httpx.post", return_value=mock_resp):
-            result = llm_call("system", "user", model="anthropic/claude-sonnet-4-20250514")
+            result = llm_call("system", "user", model="anthropic/claude-sonnet-5")
 
         assert result.input_tokens == 150
         assert result.output_tokens == 75
@@ -376,7 +659,7 @@ class TestRetryTransient:
         """TimeoutException is transient — retries then succeeds."""
         monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
         ok_resp = _mock_response({
-            "content": [{"text": "recovered"}],
+            "content": [{"type": "text", "text": "recovered"}],
             "usage": {"input_tokens": 10, "output_tokens": 5},
         })
         call_count = {"n": 0}
@@ -391,7 +674,7 @@ class TestRetryTransient:
             patch("nthlayer_common.llm.httpx.post", side_effect=mock_post),
             patch("nthlayer_common.llm.time.sleep"),
         ):
-            result = llm_call("system", "user", model="anthropic/claude-sonnet-4-20250514", retry=2)
+            result = llm_call("system", "user", model="anthropic/claude-sonnet-5", retry=2)
 
         assert result.text == "recovered"
 
@@ -495,7 +778,7 @@ class TestLLMErrorStatusCode:
             patch("nthlayer_common.llm.time.sleep"),
             pytest.raises(LLMError) as exc_info,
         ):
-            llm_call("system", "user", model="anthropic/claude-sonnet-4-20250514", retry=1)
+            llm_call("system", "user", model="anthropic/claude-sonnet-5", retry=1)
 
         assert exc_info.value.status_code is None
 

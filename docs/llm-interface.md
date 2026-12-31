@@ -6,7 +6,7 @@ Two public surfaces in `nthlayer_common.llm` and
 
 ## Model format
 
-`"provider/model-name"` — e.g. `anthropic/claude-sonnet-4-20250514`,
+`"provider/model-name"` — e.g. `anthropic/claude-sonnet-5`,
 `openai/gpt-4o`, `ollama/llama3.1`.
 
 ## Provider routing
@@ -18,13 +18,35 @@ Two public surfaces in `nthlayer_common.llm` and
 ## Environment variables
 
 - `NTHLAYER_MODEL` — override default model (default
-  `anthropic/claude-sonnet-4-20250514`).
+  `anthropic/claude-sonnet-5`; see "The default model").
 - `NTHLAYER_LLM_TIMEOUT` — request timeout in seconds (default 60).
 - `ANTHROPIC_API_KEY` — required for `anthropic/*` models.
 - `OPENAI_API_KEY` — for OpenAI-compatible providers (optional for
   Ollama / vLLM).
 - `OPENAI_API_BASE` — override endpoint URL for any provider.
 - `AZURE_OPENAI_ENDPOINT` — Azure OpenAI resource URL.
+
+## The default model
+
+`nthlayer_common.BUILT_IN_MODEL` is used when nothing names a model. Other
+members should import it, not repeat it. `nthlayer_common.llm.DEFAULT_MODEL`
+is the same value with `NTHLAYER_MODEL` applied, read once at import. The
+value is also written in this file, in `README.md` and in `tests/test_llm.py`.
+
+It is `anthropic/claude-sonnet-5` (opensrm-s6f4m, 2026-12-31). The previous
+default, `claude-sonnet-4-20250514`, was retired on 2026-06-15, and the API
+answers 404 for a retired model. Before changing it, check on Anthropic's
+site that the new model:
+
+- is Active, and for how long
+  ([model deprecations](https://platform.claude.com/docs/en/about-claude/model-deprecations));
+- accepts a forced tool call, which is how Instructor asks for structured
+  output from most models. Sonnet 5.5 and 5.6, Opus 5.5 and 5.6, and Fable
+  and Mythos 5.1 and 5.2 answer 400 to one
+  ([define tools](https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools#forcing-tool-use)).
+  Instructor 1.18.0 avoids it for the 5.5 and 5.1 models only, and 1.15.1 to
+  1.17.0 for none of them. Setting `NTHLAYER_MODEL` to one that is not avoided
+  makes every structured call fail (opensrm-8uria).
 
 ## Default base URLs by provider
 
@@ -58,6 +80,19 @@ Two public surfaces in `nthlayer_common.llm` and
   whitespace, after any slash (`openai/sk-...`), or in `provider`, since
   splitting `<key>/name` at the slash puts the key there.
   `cause` is not scrubbed.
+
+## Replies without text (`llm_call`)
+
+Current Anthropic models think before they answer unless told not to, and
+`llm_call` does not tell them. Thinking counts toward `max_tokens` (default
+4096) and takes time: raise `NTHLAYER_LLM_TIMEOUT` if calls time out. It is
+never part of `LLMResponse.text`, which joins the reply's text blocks. From
+any provider, a reply with no text, or only whitespace, raises `LLMError` and
+is not retried: the message says why the model stopped, and names
+`max_tokens` when the limit was reached first. A refusal (Anthropic's
+`stop_reason: "refusal"`, or `message.refusal`) raises too, with the reason
+given, even when some text came before it. Text cut off at `max_tokens` is
+returned as it is.
 
 ## Retry behaviour (`llm_call` default `retry=3`)
 

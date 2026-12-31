@@ -16,7 +16,7 @@ Usage:
     )
 
 Configuration via environment:
-    NTHLAYER_MODEL          - provider/model (default: anthropic/claude-sonnet-4-20250514)
+    NTHLAYER_MODEL          - provider/model (default: BUILT_IN_MODEL, below)
     NTHLAYER_LLM_TIMEOUT    - seconds (default: 60)
     ANTHROPIC_API_KEY       - for anthropic/* models
     OPENAI_API_KEY          - for openai/*, together/*, groq/*, mistral/*, azure/* models
@@ -34,7 +34,11 @@ import httpx
 
 from nthlayer_common._api_keys import key_refusal, looks_like_api_key, redact_model, scrub_call
 
-DEFAULT_MODEL = os.environ.get("NTHLAYER_MODEL", "anthropic/claude-sonnet-4-20250514")
+# The model used when nothing names one: no argument, no NTHLAYER_MODEL. Other
+# members should import it, not repeat it. What a new value must support, and
+# where else it is written, is in docs/llm-interface.md, "The default model".
+BUILT_IN_MODEL = "anthropic/claude-sonnet-5"
+DEFAULT_MODEL = os.environ.get("NTHLAYER_MODEL") or BUILT_IN_MODEL
 try:
     TIMEOUT = int(os.environ.get("NTHLAYER_LLM_TIMEOUT", "60"))
 except (ValueError, TypeError):
@@ -112,7 +116,7 @@ def llm_call(
     system: str,
     user: str,
     model: str | None = None,
-    max_tokens: int = 2000,
+    max_tokens: int = 4096,
     timeout: int | None = None,
     retry: int = 3,
 ) -> LLMResponse:
@@ -121,7 +125,9 @@ def llm_call(
 
     Model format: "provider/model-name"
     Returns LLMResponse with the text content, model, and provider.
-    Raises LLMError on failure with provider/model context.
+    Raises LLMError on failure with provider/model context, on a reply with
+    no text and on a refusal. A model that thinks spends part of max_tokens,
+    and of the timeout, on thinking.
 
     Transient errors (429, 502, 503, 408, connection errors, timeouts)
     are retried with exponential backoff and full jitter. Permanent errors
@@ -147,7 +153,7 @@ def llm_call(
     if looks_like_api_key(model):
         raise LLMError(
             f"{key_refusal(model)} "
-            "Set NTHLAYER_MODEL to a model (e.g. 'anthropic/claude-sonnet-4-20250514') "
+            f"Set NTHLAYER_MODEL to a model (e.g. '{BUILT_IN_MODEL}') "
             "and ANTHROPIC_API_KEY or OPENAI_API_KEY to your key.",
             "unknown", model,
         )
@@ -264,12 +270,46 @@ def _call_anthropic(system: str, user: str, model: str, max_tokens: int, timeout
     )
     response.raise_for_status()
     data = response.json()
-    content = data.get("content", [])
-    if not content:
-        raise LLMError("Model returned empty content", "anthropic", model)
-    text = content[0].get("text", "")
+    text = _anthropic_text(data, model, max_tokens)
     usage = data.get("usage", {})
     return text, usage.get("input_tokens"), usage.get("output_tokens")
+
+
+def _anthropic_text(data: dict, model: str, max_tokens: int) -> str:
+    """The text of a Messages API reply; LLMError when it has none or is a refusal.
+
+    Blocks are picked by type, never by position: current models think by
+    default, so a reply can start with a thinking block, whose text is empty
+    (opensrm-s6f4m). A reply without text is an error, so that no caller takes
+    "" for an answer. Text cut off at max_tokens is returned as it is.
+    """
+    stop_reason = data.get("stop_reason")
+    if stop_reason == "refusal":
+        # Any text before a refusal is part of an answer the model withdrew.
+        details = data.get("stop_details") or {}
+        message = f"Model declined the request ({details.get('category') or 'no category given'})"
+        if details.get("explanation"):
+            message += f": {details['explanation']}"
+        raise LLMError(message, "anthropic", model)
+
+    blocks = data.get("content", [])
+    text = "".join(block["text"] for block in blocks if block.get("type") == "text")
+    if not text.strip():
+        raise _no_text_error("anthropic", model, stop_reason, stop_reason == "max_tokens", max_tokens)
+    return text
+
+
+def _no_text_error(
+    provider: str, model: str, reason: str | None, hit_limit: bool, max_tokens: int
+) -> LLMError:
+    """The error for a reply that holds no text, with why the model stopped."""
+    if hit_limit:
+        return LLMError(
+            f"Model returned no text: it reached max_tokens={max_tokens} first. "
+            "Thinking counts toward max_tokens; pass a larger one.",
+            provider, model,
+        )
+    return LLMError(f"Model returned no text (stopped: {reason})", provider, model)
 
 
 def _call_openai_compat(
@@ -318,7 +358,13 @@ def _call_openai_compat(
     choices = data.get("choices", [])
     if not choices:
         raise LLMError("Model returned empty choices", provider, model)
-    text = (choices[0].get("message") or {}).get("content", "")
+    message = choices[0].get("message") or {}
+    if message.get("refusal"):
+        raise LLMError(f"Model declined the request: {message['refusal']}", provider, model)
+    text = message.get("content") or ""
+    if not text.strip():
+        finish_reason = choices[0].get("finish_reason")
+        raise _no_text_error(provider, model, finish_reason, finish_reason == "length", max_tokens)
     usage = data.get("usage", {})
     return text, usage.get("prompt_tokens"), usage.get("completion_tokens")
 

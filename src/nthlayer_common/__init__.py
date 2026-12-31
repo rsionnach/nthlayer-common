@@ -13,7 +13,7 @@ from nthlayer_common.errors import (
     main_with_error_handling,
     retry,
 )
-from nthlayer_common.llm import LLMError, LLMResponse, llm_call
+from nthlayer_common.llm import BUILT_IN_MODEL, LLMError, LLMResponse, llm_call
 from nthlayer_common.parsing import clamp, strip_markdown_fences
 from nthlayer_common.prompts import (
     PromptSpec,
@@ -32,7 +32,7 @@ __all__ = [
     "TransientError", "PermanentError", "DegradedError",
     "classify_http_error", "retry",
     # LLM
-    "llm_call", "LLMResponse", "LLMError",
+    "llm_call", "LLMResponse", "LLMError", "BUILT_IN_MODEL",
     # Parsing
     "strip_markdown_fences", "clamp",
     # Prompts
