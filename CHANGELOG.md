@@ -4,6 +4,16 @@
 Imported by `nthlayer-core`, `nthlayer-workers`, and `nthlayer-bench`. License:
 Apache-2.0.
 
+## [6.7.2](https://github.com/rsionnach/nthlayer-common/compare/v6.7.1...v6.7.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* closing the core client ends its calls in flight (opensrm-82m0o) ([0833038](https://github.com/rsionnach/nthlayer-common/commit/083303822a196960c17cc5ad8d0d32379e6d26d4))
+* keep the Slack webhook URL and token out of logs (opensrm-owg0r) ([1a9cae3](https://github.com/rsionnach/nthlayer-common/commit/1a9cae3d3042cbc15e12fddcd6ad435f442a5d19))
+* retry a core call on a broken connection (opensrm-82m0o, opensrm-xyfo) ([c2eb357](https://github.com/rsionnach/nthlayer-common/commit/c2eb357238496b1d523a2c400f273cb31a2a4ca6))
+* structured calls on Claude 5.1, 5.5 and 5.6 models (opensrm-8uria) ([39bfda7](https://github.com/rsionnach/nthlayer-common/commit/39bfda72f42494c67606d7ea57d608d878011c14))
+
 ## [6.7.1](https://github.com/rsionnach/nthlayer-common/compare/v6.7.0...v6.7.1) (2026-12-31)
 
 
