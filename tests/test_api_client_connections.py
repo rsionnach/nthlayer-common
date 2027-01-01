@@ -1,0 +1,242 @@
+"""CoreAPIClient over real sockets: connections core closes, and calls in flight.
+
+A mock transport has no connection pool, so it cannot show either.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import socket
+import struct
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+
+import httpx
+import pytest
+
+from nthlayer_common.api_client import CoreAPIClient
+
+Answer = Callable[[int, str, asyncio.StreamWriter], Awaitable[bool]]
+
+
+def _http(status: int, body: dict) -> bytes:
+    data = json.dumps(body).encode()
+    return (f"HTTP/1.1 {status} X\r\ncontent-type: application/json\r\n"
+            f"content-length: {len(data)}\r\n\r\n").encode() + data
+
+
+class _Core:
+    """An HTTP/1.1 server with keep-alive.
+
+    ``answer(connection, request_line, writer)`` handles one request and says
+    whether the connection stays open. Connections count from 1.
+    """
+
+    def __init__(self, answer: Answer) -> None:
+        self._answer = answer
+        self.requests: list[tuple[int, str]] = []
+        self.connections = 0
+        self.url = ""
+        self.listener: asyncio.Server | None = None
+
+    async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        self.connections += 1
+        connection = self.connections
+        try:
+            while True:
+                head = (await reader.readuntil(b"\r\n\r\n")).decode()
+                length = [int(line.split(":")[1]) for line in head.lower().split("\r\n")
+                          if line.startswith("content-length:")]
+                await reader.readexactly(length[0] if length else 0)
+                line = head.split(" HTTP/")[0]
+                self.requests.append((connection, line))
+                if not await self._answer(connection, line, writer):
+                    break
+                await writer.drain()
+        except (asyncio.IncompleteReadError, ConnectionError):
+            pass
+        finally:
+            writer.close()
+
+
+@asynccontextmanager
+async def _core(answer: Answer) -> AsyncIterator[_Core]:
+    core = _Core(answer)
+    core.listener = await asyncio.start_server(core.handle, "127.0.0.1", 0)
+    core.url = f"http://127.0.0.1:{core.listener.sockets[0].getsockname()[1]}"
+    try:
+        yield core
+    finally:
+        core.listener.close()
+
+
+def _reset(writer: asyncio.StreamWriter) -> None:
+    """Close with a TCP reset, as when unread data is left: httpx.ReadError.
+
+    A plain close is httpx.RemoteProtocolError.
+    """
+    writer.get_extra_info("socket").setsockopt(
+        socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+
+
+@pytest.fixture
+def waits(monkeypatch) -> list[float]:
+    """The backoffs the client asked for, none of them waited."""
+    asked: list[float] = []
+    sleep = asyncio.sleep
+
+    async def no_wait(seconds: float) -> None:
+        asked.append(seconds)
+        await sleep(0)
+
+    monkeypatch.setattr("nthlayer_common.api_client.asyncio.sleep", no_wait)
+    return asked
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reset", [True, False], ids=["reset", "closed"])
+@pytest.mark.parametrize("method", ["GET", "POST", "PUT"])
+async def test_the_request_after_a_500_is_answered(method, reset, waits):
+    """opensrm-82m0o: core answers 500 and closes the connection, but the next
+    request is already on its way on it."""
+    async def answer(connection, line, writer):
+        if line == "GET /broken":
+            writer.write(_http(500, {"error": "internal"}))
+            return True
+        if connection == 1:
+            if reset:
+                _reset(writer)
+            return False
+        writer.write(_http(200, {"stored": True}))
+        return True
+
+    async with _core(answer) as core, CoreAPIClient(base_url=core.url) as client:
+        assert (await client._request("GET", "/broken")).status_code == 500
+        body = None if method == "GET" else {"n": 1}
+        result = await client._request(method, "/next", json=body)
+        assert (result.ok, result.data) == (True, {"stored": True})
+        assert core.requests == [
+            (1, "GET /broken"), (1, f"{method} /next"), (2, f"{method} /next")]
+        assert waits == []
+
+
+@pytest.mark.asyncio
+async def test_only_the_first_resend_does_not_wait(waits):
+    """A core that breaks every connection is asked max_retries times more, with backoff."""
+    async def answer(connection, line, writer):
+        return False
+
+    async with _core(answer) as core, CoreAPIClient(
+            base_url=core.url, max_retries=3, initial_backoff=1.0) as client:
+        result = await client._request("GET", "/x")
+    assert len(core.requests) == 4
+    assert waits == [1.0, 2.0]
+    assert (result.ok, result.status_code, result.error) == (False, 0, "connection_failed")
+
+
+@pytest.mark.asyncio
+async def test_no_retries_means_one_request(waits):
+    """max_retries=0 (a lease call, which has a deadline) holds for a broken connection too."""
+    async def answer(connection, line, writer):
+        return False
+
+    async with _core(answer) as core, CoreAPIClient(base_url=core.url, max_retries=0) as client:
+        result = await client._request("PUT", "/x", json={})
+    assert len(core.requests) == 1
+    assert result.error == "connection_failed"
+
+
+_BROKE_WHILE_OPEN = [
+    httpx.ReadError, httpx.WriteError, httpx.CloseError, httpx.RemoteProtocolError]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error, first_waits", [
+    *[(error, []) for error in _BROKE_WHILE_OPEN],
+    (httpx.ConnectError, [0.5]),
+    (httpx.ConnectTimeout, [0.5]),
+    (httpx.ReadTimeout, [0.5]),
+    (httpx.WriteTimeout, [0.5]),
+    (httpx.PoolTimeout, [0.5]),
+    (httpx.ProxyError, [0.5]),
+    (OSError, [0.5]),
+])
+async def test_every_transport_error_is_resent(error, first_waits, waits):
+    asked = 0
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal asked
+        asked += 1
+        await asyncio.sleep(-1)  # recorded, then dropped below
+        if asked == 1:
+            raise error("")
+        return httpx.Response(200, json={})
+
+    async with CoreAPIClient(base_url="http://core", initial_backoff=0.5) as client:
+        client._client = httpx.AsyncClient(
+            transport=httpx.MockTransport(handler), base_url="http://core")
+        result = await client._request("GET", "/x")
+    assert result.ok
+    assert asked == 2
+    assert [wait for wait in waits if wait != -1] == first_waits
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error, logged", [
+    (httpx.ReadError(""), "core_api_connection_error error=ReadError path=/x attempt=1"),
+    (httpx.ConnectTimeout("slow"),
+     "core_api_connection_error error=ConnectTimeout: slow path=/x attempt=1"),
+    (httpx.ReadTimeout(""), "core_api_timeout error=ReadTimeout path=/x attempt=1"),
+])
+async def test_an_error_without_text_is_named(error, logged, waits, caplog):
+    async def handler(request: httpx.Request) -> httpx.Response:
+        raise error
+
+    async with CoreAPIClient(base_url="http://core", max_retries=1) as client:
+        client._client = httpx.AsyncClient(
+            transport=httpx.MockTransport(handler), base_url="http://core")
+        with caplog.at_level(logging.WARNING, logger="nthlayer_common.api_client"):
+            result = await client._request("GET", "/x")
+    assert [record.getMessage() for record in caplog.records] == [logged]
+    described = logged.split("error=")[1].split(" path=")[0]
+    assert result.detail == {"message": f"All 2 attempts failed: {described}"}
+
+
+@pytest.mark.asyncio
+async def test_a_failed_connection_leaves_other_calls_alone():
+    """opensrm-xyfo: one call cannot connect while another waits for its answer."""
+    arrived, finish = asyncio.Event(), asyncio.Event()
+
+    async def answer(connection, line, writer):
+        arrived.set()
+        await finish.wait()
+        writer.write(_http(200, {"slow": True}))
+        return True
+
+    async with _core(answer) as core, CoreAPIClient(
+            base_url=core.url, max_retries=1, initial_backoff=0) as client:
+        slow = asyncio.create_task(client._request("GET", "/slow"))
+        await arrived.wait()
+        core.listener.close()  # no new connections; the open one stays
+        refused = await client._request("GET", "/other")
+        assert refused.error == "connection_failed"
+        finish.set()
+        result = await slow
+    assert (result.ok, result.data) == (True, {"slow": True})
+    assert core.requests == [(1, "GET /slow")]
+
+
+@pytest.mark.asyncio
+async def test_a_closed_client_opens_new_connections():
+    async def answer(connection, line, writer):
+        writer.write(_http(200, {}))
+        return True
+
+    async with _core(answer) as core:
+        client = CoreAPIClient(base_url=core.url)
+        for _ in range(2):
+            assert (await client._request("GET", "/x")).ok
+            await client.close()
+            await client.close()  # closing twice is harmless
+    assert core.requests == [(1, "GET /x"), (2, "GET /x")]
