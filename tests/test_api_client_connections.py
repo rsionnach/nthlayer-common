@@ -162,13 +162,12 @@ async def test_no_retries_means_one_request(waits):
     assert result.error == "connection_failed"
 
 
-_BROKE_WHILE_OPEN = [
-    httpx.ReadError, httpx.WriteError, httpx.CloseError, httpx.RemoteProtocolError]
-
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize("error, first_waits", [
-    *[(error, []) for error in _BROKE_WHILE_OPEN],
+    (httpx.ReadError, []),
+    (httpx.WriteError, []),
+    (httpx.CloseError, []),
+    (httpx.RemoteProtocolError, []),
     (httpx.ConnectError, [0.5]),
     (httpx.ConnectTimeout, [0.5]),
     (httpx.ReadTimeout, [0.5]),

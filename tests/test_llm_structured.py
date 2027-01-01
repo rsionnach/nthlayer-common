@@ -176,7 +176,9 @@ class TestBuiltInModel:
 class TestToolChoice:
     """opensrm-8uria: the tool is forced only on a model known to accept that."""
 
-    @pytest.mark.parametrize("model", sorted(REFUSES_A_FORCED_TOOL) + [
+    @pytest.mark.parametrize("model", [
+        "claude-fable-5-1", "claude-fable-5-2", "claude-mythos-5-1", "claude-mythos-5-2",
+        "claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-5", "claude-sonnet-5-6",
         # Not released, or not known to this package: auto works on every model.
         "claude-opus-6", "claude-opus-5-7", "claude-sonnet-5-20270101", "claude-haiku-6", "claude-4",
     ])
