@@ -30,8 +30,8 @@ _TRANSIENT_CODES = frozenset({502, 503, 504, 429})
 _CONNECTION_BROKE = (
     httpx.ReadError, httpx.WriteError, httpx.CloseError, httpx.RemoteProtocolError,
 )
-# close() cancels a call again after this long. Long enough for the call to have
-# released its connection, which a second cancellation would interrupt.
+# A call is cancelled again after this long (see _end). Long enough for it to
+# have released its connection, which a second cancellation would interrupt.
 _CANCEL_AGAIN_SECONDS = 0.1
 
 # GET /verdicts order values, and the response header in which core names the
@@ -131,6 +131,18 @@ class CoreAPIError(Exception):
 def _describe(error: Exception | None) -> str:
     """*error* with its type: httpx's transport errors often have no text."""
     return f"{type(error).__name__}: {error}" if str(error) else type(error).__name__
+
+
+async def _end(calls: set[asyncio.Task]) -> None:
+    """Cancel *calls* and wait until they are over.
+
+    More than once if need be: a cancellation that arrives just as a connection
+    opens can be lost in the library that opens it.
+    """
+    while calls:
+        for call in calls:
+            call.cancel()
+        _, calls = await asyncio.wait(calls, timeout=_CANCEL_AGAIN_SECONDS)
 
 
 def _path_segment(value: str) -> str | None:
@@ -337,19 +349,14 @@ class CoreAPIClient:
         them. So a failed request never calls this [opensrm-xyfo]; httpx drops
         a dead connection by itself.
         """
+        # Taken first, so that a call made while this waits gets a new client.
+        async with self._lock:
+            client, self._client = self._client, None
         # Closing httpx's client alone ends only the calls that hold a
         # connection: one still connecting would go on and be sent.
-        ending = set(self._in_flight)
-        while ending:
-            for call in ending:
-                call.cancel()
-            # Again if need be: a cancellation that arrives just as a
-            # connection opens can be lost in the library that opens it.
-            _, ending = await asyncio.wait(ending, timeout=_CANCEL_AGAIN_SECONDS)
-        async with self._lock:
-            if self._client is not None and not self._client.is_closed:
-                await self._client.aclose()
-            self._client = None
+        await _end(set(self._in_flight))
+        if client is not None:
+            await client.aclose()
 
     async def _request(
         self,
@@ -367,21 +374,23 @@ class CoreAPIClient:
         ``order_not_applied``, its body dropped. ``timeout`` replaces the
         client's for this request (a long-poll needs longer than its wait).
         """
-        caller = asyncio.current_task()
-        cancelled_before = caller.cancelling() if caller else 0
         call = asyncio.create_task(self._request_with_retries(
             method, path, json, params, expect_header, timeout))
         self._in_flight.add(call)
         call.add_done_callback(self._in_flight.discard)
         try:
-            return await call
+            # Not "await call", which raises CancelledError for either one: here
+            # it is the caller that was cancelled.
+            await asyncio.wait({call})
         except asyncio.CancelledError:
-            if caller and caller.cancelling() > cancelled_before:
-                raise  # the caller was cancelled, and the call with it
+            await _end({call})
+            raise
+        if call.cancelled():
             return APIResult(
                 ok=False, status_code=0, error="connection_failed",
                 detail={"message": "the client was closed during the call"},
             )
+        return call.result()
 
     async def _request_with_retries(
         self,

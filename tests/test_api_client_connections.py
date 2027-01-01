@@ -364,6 +364,96 @@ async def test_a_caller_cancelled_while_the_client_closes_is_cancelled():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("closing", [False, True], ids=["open", "closing"])
+async def test_a_cancellation_not_yet_delivered_is_not_swallowed(closing):
+    """Ctrl-C while the main task runs code: it arrives at its next await, this call."""
+    async def answer(connection, line, writer):
+        return True
+
+    async with _core(answer) as core:
+        client = CoreAPIClient(base_url=core.url)
+
+        async def main():
+            asyncio.current_task().cancel()
+            return await client._request("GET", "/x")
+
+        task = asyncio.create_task(main())
+        if closing:
+            await asyncio.create_task(client.close())
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert client._in_flight == set()
+
+
+@pytest.mark.asyncio
+async def test_a_call_raises_what_it_raised():
+    """A failure that is no answer of core's, such as an argument httpx refuses."""
+    client = CoreAPIClient(base_url="http://core")
+    with pytest.raises(TypeError, match="not JSON serializable"):
+        await client._request("POST", "/x", json={"at": object()})
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_call_ends_when_its_cancellation_is_lost():
+    sent = asyncio.Event()
+
+    async def misses_one_cancellation(request: httpx.Request) -> httpx.Response:
+        sent.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            await asyncio.Event().wait()
+
+    client = CoreAPIClient(base_url="http://core")
+    client._client = httpx.AsyncClient(
+        transport=httpx.MockTransport(misses_one_cancellation), base_url="http://core")
+    call = asyncio.create_task(client._request("GET", "/x"))
+    await sent.wait()
+    call.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(call, 5)
+    assert client._in_flight == set()
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_a_call_made_during_a_close_is_not_broken_by_it():
+    """close() may have to wait for a call that missed its cancellation."""
+    missed = asyncio.Event()
+
+    async def misses_one_cancellation(request: httpx.Request) -> httpx.Response:
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            missed.set()
+        await asyncio.Event().wait()
+
+    answering = asyncio.Event()
+
+    async def answer(connection, line, writer):
+        await answering.wait()
+        writer.write(_http(200, {}))
+        return True
+
+    async with _core(answer) as core:
+        client = CoreAPIClient(base_url=core.url)
+        client._client = httpx.AsyncClient(
+            transport=httpx.MockTransport(misses_one_cancellation), base_url=core.url)
+        old = asyncio.create_task(client._request("GET", "/old"))
+        await asyncio.sleep(0.01)
+        closing = asyncio.create_task(client.close())
+        await missed.wait()
+        new = asyncio.create_task(client._request("POST", "/new", json={}))
+        await asyncio.wait_for(closing, 5)
+        answering.set()
+        assert (await asyncio.wait_for(new, 5)).ok
+        assert (await old).detail == {"message": "the client was closed during the call"}
+        await client.close()
+    assert core.requests == [(1, "POST /new")]
+
+
+@pytest.mark.asyncio
 async def test_a_call_made_while_handling_a_cancellation_is_ended_by_close():
     """A task that saves its state on the way out: the earlier cancellation is not this call's."""
     arrived = asyncio.Event()
