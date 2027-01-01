@@ -30,6 +30,9 @@ _TRANSIENT_CODES = frozenset({502, 503, 504, 429})
 _CONNECTION_BROKE = (
     httpx.ReadError, httpx.WriteError, httpx.CloseError, httpx.RemoteProtocolError,
 )
+# close() cancels a call again after this long. Long enough for the call to have
+# released its connection, which a second cancellation would interrupt.
+_CANCEL_AGAIN_SECONDS = 0.1
 
 # GET /verdicts order values, and the response header in which core names the
 # order it applied [opensrm-6imd]. A core that predates the parameter ignores
@@ -283,9 +286,8 @@ class CoreAPIClient:
     token: str | None = field(default=None, repr=False)
     _client: httpx.AsyncClient = field(default=None, init=False, repr=False)
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False, repr=False)
-    # Counted, not a flag: a closed client can be used again, so each call
-    # compares with the count it started at.
-    _times_closed: int = field(default=0, init=False, repr=False)
+    # The calls in flight, each a task of its own so that close() can end it.
+    _in_flight: set[asyncio.Task] = field(default_factory=set, init=False, repr=False)
 
     def __post_init__(self):
         self.base_url = self.base_url.rstrip("/")
@@ -331,11 +333,19 @@ class CoreAPIClient:
         """Close the connections; a later call opens new ones.
 
         For the owner: it ends every call in flight, which returns
-        ``connection_failed`` and is not resent (one waiting to resend returns
-        when that wait ends). So a failed request never calls this
-        [opensrm-xyfo]; httpx drops a dead connection by itself.
+        ``connection_failed``; once this returns, core is sent nothing more for
+        them. So a failed request never calls this [opensrm-xyfo]; httpx drops
+        a dead connection by itself.
         """
-        self._times_closed += 1
+        # Closing httpx's client alone ends only the calls that hold a
+        # connection: one still connecting would go on and be sent.
+        ending = set(self._in_flight)
+        while ending:
+            for call in ending:
+                call.cancel()
+            # Again if need be: a cancellation that arrives just as a
+            # connection opens can be lost in the library that opens it.
+            _, ending = await asyncio.wait(ending, timeout=_CANCEL_AGAIN_SECONDS)
         async with self._lock:
             if self._client is not None and not self._client.is_closed:
                 await self._client.aclose()
@@ -357,17 +367,37 @@ class CoreAPIClient:
         ``order_not_applied``, its body dropped. ``timeout`` replaces the
         client's for this request (a long-poll needs longer than its wait).
         """
+        caller = asyncio.current_task()
+        cancelled_before = caller.cancelling() if caller else 0
+        call = asyncio.create_task(self._request_with_retries(
+            method, path, json, params, expect_header, timeout))
+        self._in_flight.add(call)
+        call.add_done_callback(self._in_flight.discard)
+        try:
+            return await call
+        except asyncio.CancelledError:
+            if caller and caller.cancelling() > cancelled_before:
+                raise  # the caller was cancelled, and the call with it
+            return APIResult(
+                ok=False, status_code=0, error="connection_failed",
+                detail={"message": "the client was closed during the call"},
+            )
+
+    async def _request_with_retries(
+        self,
+        method: str,
+        path: str,
+        json: dict | None,
+        params: dict | list[tuple[str, str]] | None,
+        expect_header: tuple[str, str] | None,
+        timeout: float | None,
+    ) -> APIResult:
+        """``_request``, without the end that close() puts to it."""
         backoff = self.initial_backoff
         last_error: Exception | None = None
         resend_at_once = True
-        times_closed = self._times_closed
 
         for attempt in range(self.max_retries + 1):
-            if self._times_closed != times_closed:
-                return APIResult(
-                    ok=False, status_code=0, error="connection_failed",
-                    detail={"message": "the client was closed during the call"},
-                )
             try:
                 client = await self._get_client()
                 extra: dict[str, Any] = {} if timeout is None else {"timeout": timeout}

@@ -263,14 +263,130 @@ async def test_closing_ends_a_call_in_flight(status):
         return True
 
     async with _core(answer) as core:
-        client = CoreAPIClient(base_url=core.url, initial_backoff=0.2)
+        client = CoreAPIClient(base_url=core.url, initial_backoff=60)
         call = asyncio.create_task(client._request("POST", "/verdicts", json={"id": "v1"}))
         await arrived.wait()
         await asyncio.sleep(0.05)  # the client reads the 503 and starts its wait
-        await client.close()
+        await asyncio.wait_for(client.close(), 5)
         result = await asyncio.wait_for(call, 5)
     assert core.requests == [(1, "POST /verdicts")]
     assert (result.ok, result.status_code, result.error) == (False, 0, "connection_failed")
+    assert result.detail == {"message": "the client was closed during the call"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("warm", [False, True], ids=["no connection yet", "one kept alive"])
+async def test_nothing_is_sent_after_closing(warm):
+    """However far each call has got, and without waiting for core, which is silent."""
+    async def answer(connection, line, writer):
+        if line == "GET /warm":
+            writer.write(_http(200, {}))
+        return True
+
+    sent_by_then = set()
+    for turns in range(1, 31):  # at 0 no call has begun
+        async with _core(answer) as core:
+            client = CoreAPIClient(base_url=core.url)
+            if warm:
+                assert (await client._request("GET", "/warm")).ok
+            calls = [asyncio.create_task(client._request("POST", f"/{n}", json={}))
+                     for n in range(3)]
+            for _ in range(turns):
+                await asyncio.sleep(0)
+            await asyncio.wait_for(client.close(), 5)
+            # What was written before this server may still have to read.
+            await asyncio.sleep(0.01)
+            sent = len(core.requests)
+            results = await asyncio.wait_for(asyncio.gather(*calls), 5)
+            await asyncio.sleep(0.03)
+            assert len(core.requests) == sent
+            assert [result.error for result in results] == ["connection_failed"] * 3
+            sent_by_then.add(sent - warm)
+    assert {0, 3} <= sent_by_then  # closed both before and after the sending
+
+
+@pytest.mark.asyncio
+async def test_closing_ends_calls_waiting_for_a_free_connection():
+    """httpx opens 100 connections at most; the 101st call queues."""
+    async def answer(connection, line, writer):
+        return True  # never answers
+
+    async with _core(answer) as core:
+        client = CoreAPIClient(base_url=core.url)
+        calls = [asyncio.create_task(client._request("GET", "/x")) for _ in range(103)]
+        while len(core.requests) < 100:
+            await asyncio.sleep(0.001)
+        await asyncio.gather(client.close(), client.close())
+        results = await asyncio.wait_for(asyncio.gather(*calls), 5)
+        await asyncio.sleep(0.01)
+    assert len(core.requests) == 100
+    assert {result.error for result in results} == {"connection_failed"}
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_call_is_cancelled():
+    """Not taken for a closed client, and close() does not wait for it."""
+    arrived = asyncio.Event()
+
+    async def answer(connection, line, writer):
+        arrived.set()
+        return True
+
+    async with _core(answer) as core:
+        client = CoreAPIClient(base_url=core.url)
+        call = asyncio.create_task(client._request("GET", "/x"))
+        await arrived.wait()
+        call.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await call
+        await asyncio.wait_for(client.close(), 5)
+
+
+@pytest.mark.asyncio
+async def test_a_caller_cancelled_while_the_client_closes_is_cancelled():
+    """Bench closes its client, then cancels the workers still using it."""
+    arrived = asyncio.Event()
+
+    async def answer(connection, line, writer):
+        arrived.set()
+        return True
+
+    async with _core(answer) as core:
+        client = CoreAPIClient(base_url=core.url)
+        call = asyncio.create_task(client._request("GET", "/x"))
+        await arrived.wait()
+        closing = asyncio.create_task(client.close())
+        await asyncio.sleep(0)
+        call.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await call
+        await asyncio.wait_for(closing, 5)
+
+
+@pytest.mark.asyncio
+async def test_a_call_made_while_handling_a_cancellation_is_ended_by_close():
+    """A task that saves its state on the way out: the earlier cancellation is not this call's."""
+    arrived = asyncio.Event()
+
+    async def answer(connection, line, writer):
+        arrived.set()
+        return True
+
+    async with _core(answer) as core:
+        client = CoreAPIClient(base_url=core.url)
+
+        async def worker():
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                return await client._request("PUT", "/state", json={})
+
+        task = asyncio.create_task(worker())
+        await asyncio.sleep(0)
+        task.cancel()
+        await arrived.wait()
+        await asyncio.wait_for(client.close(), 5)
+        result = await asyncio.wait_for(task, 5)
     assert result.detail == {"message": "the client was closed during the call"}
 
 

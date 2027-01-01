@@ -679,8 +679,8 @@ outside `asc`/`desc` is a ValueError, before any request.
   `status_code=0, error="connection_failed"`.
 - A failed request never closes the shared connections, so calls may run
   concurrently on one client (opensrm-xyfo). `close()` ends the calls in
-  flight: they return `connection_failed` and are not resent. One that is
-  waiting to resend returns when that wait ends.
+  flight, connecting or waiting to resend included: they return
+  `connection_failed`, and core is sent nothing more for them.
 - Endpoints: health; verdicts (submit, get, get_verdicts(*, service,
   verdict_type, created_after, created_before, limit=100, order=None)
   — `order` is `"asc"`/`"desc"` (opensrm-6imd); when given, core must echo
