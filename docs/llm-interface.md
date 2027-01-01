@@ -38,8 +38,8 @@ default, `claude-sonnet-4-20250514`, was retired on 2026-06-15, and the API
 answers 404 for a retired model. Before changing it, check on Anthropic's
 site that the new model is Active, and for how long
 ([model deprecations](https://platform.claude.com/docs/en/about-claude/model-deprecations)),
-and read "Which Claude models are sent a forced tool" below: one that is not
-thinks before it answers, so the callers' `max_tokens` and timeouts need
+and read "Which Claude models are sent a forced tool" below. A model that is
+not sent one may think first, so the callers' `max_tokens` and timeouts need
 checking too.
 
 ## Default base URLs by provider

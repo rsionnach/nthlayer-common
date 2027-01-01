@@ -69,9 +69,10 @@ def _parse_model(model: str) -> tuple[str, str]:
 
 # The Claude models that accept a forced tool, which is how Instructor asks for
 # structured output. The rest get tool_choice auto [opensrm-8uria]: every model
-# accepts that, and those released since answer 400 to a forced tool. So a
-# model missing here still works. Generations 3 and 4 by prefix, as they are
-# complete; the others by name. Read 2027-01-01:
+# accepts that, and some newer ones answer 400 to a forced tool. So a model
+# missing here still works. Generations 3 and 4 by prefix, as they are
+# complete; the others by exact name, so a dated id of one gets auto. Read
+# 2027-01-01:
 # https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools#forcing-tool-use
 _FORCED_TOOL_GENERATIONS = ("claude-3-", "claude-opus-4-", "claude-sonnet-4-", "claude-haiku-4-")
 _FORCED_TOOL_MODELS = frozenset({

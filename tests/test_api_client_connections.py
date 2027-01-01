@@ -182,7 +182,6 @@ async def test_every_transport_error_is_resent(error, first_waits, waits):
     async def handler(request: httpx.Request) -> httpx.Response:
         nonlocal asked
         asked += 1
-        await asyncio.sleep(-1)  # recorded, then dropped below
         if asked == 1:
             raise error("")
         return httpx.Response(200, json={})
@@ -193,7 +192,16 @@ async def test_every_transport_error_is_resent(error, first_waits, waits):
         result = await client._request("GET", "/x")
     assert result.ok
     assert asked == 2
-    assert [wait for wait in waits if wait != -1] == first_waits
+    assert waits == first_waits
+
+
+@pytest.mark.asyncio
+async def test_a_base_url_without_a_scheme_is_not_resent(waits):
+    async with CoreAPIClient(base_url="core:8000") as client:
+        result = await client._request("GET", "/x")
+    assert (result.ok, result.status_code, result.error) == (False, 0, "connection_failed")
+    assert result.detail["message"].startswith("UnsupportedProtocol: ")
+    assert waits == []
 
 
 @pytest.mark.asyncio

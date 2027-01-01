@@ -283,6 +283,8 @@ class CoreAPIClient:
     token: str | None = field(default=None, repr=False)
     _client: httpx.AsyncClient = field(default=None, init=False, repr=False)
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False, repr=False)
+    # Counted, not a flag: a closed client can be used again, so each call
+    # compares with the count it started at.
     _times_closed: int = field(default=0, init=False, repr=False)
 
     def __post_init__(self):
@@ -329,8 +331,9 @@ class CoreAPIClient:
         """Close the connections; a later call opens new ones.
 
         For the owner: it ends every call in flight, which returns
-        ``connection_failed`` and is not resent. So a failed request never
-        calls this [opensrm-xyfo]; httpx drops a dead connection by itself.
+        ``connection_failed`` and is not resent (one waiting to resend returns
+        when that wait ends). So a failed request never calls this
+        [opensrm-xyfo]; httpx drops a dead connection by itself.
         """
         self._times_closed += 1
         async with self._lock:
@@ -422,14 +425,18 @@ class CoreAPIClient:
 
             except (httpx.TransportError, OSError) as e:
                 last_error = e
-                if attempt < self.max_retries:
-                    timed_out = (isinstance(e, httpx.TimeoutException)
-                                 and not isinstance(e, httpx.ConnectTimeout))
-                    logger.warning(
-                        "%s error=%s path=%s attempt=%d",
-                        "core_api_timeout" if timed_out else "core_api_connection_error",
-                        _describe(e), path, attempt + 1,
+                if isinstance(e, httpx.UnsupportedProtocol):  # base_url: no resend can help
+                    return APIResult(
+                        ok=False, status_code=0, error="connection_failed",
+                        detail={"message": _describe(e)},
                     )
+                if attempt < self.max_retries:
+                    # Core not reached at all is a connection error, timed out or not.
+                    reached = not isinstance(e, httpx.ConnectTimeout)
+                    event = ("core_api_timeout" if reached and isinstance(e, httpx.TimeoutException)
+                             else "core_api_connection_error")
+                    logger.warning(
+                        "%s error=%s path=%s attempt=%d", event, _describe(e), path, attempt + 1)
                     if resend_at_once and isinstance(e, _CONNECTION_BROKE):
                         resend_at_once = False
                         continue

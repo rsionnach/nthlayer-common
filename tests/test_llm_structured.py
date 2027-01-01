@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from nthlayer_common.llm import BUILT_IN_MODEL, LLMError
 from nthlayer_common.llm_structured import (
+    StructuredCallResult,
     _parse_model,
     structured_call,
     structured_call_with_usage,
@@ -172,6 +173,10 @@ class TestBuiltInModel:
         assert api.requests[0]["tool_choice"].items() >= FORCED.items()
 
 
+def _data(result: EvalResult | StructuredCallResult) -> EvalResult:
+    return result.data if isinstance(result, StructuredCallResult) else result
+
+
 @pytest.mark.parametrize("call", [structured_call, structured_call_with_usage])
 class TestToolChoice:
     """opensrm-8uria: the tool is forced only on a model known to accept that."""
@@ -184,8 +189,7 @@ class TestToolChoice:
     ])
     def test_auto(self, call, model, api):
         result = call("s", "u", EvalResult, model=f"anthropic/{model}", max_retries=0)
-        data = result if call is structured_call else result.data
-        assert data.model_dump() == _ANSWER
+        assert _data(result).model_dump() == _ANSWER
         [body] = api.requests
         assert body["model"] == model
         # Instructor adds its own request for the tool for the models it knows.
@@ -203,8 +207,7 @@ class TestToolChoice:
     ])
     def test_forced(self, call, model, api):
         result = call("s", "u", EvalResult, model=f"anthropic/{model}", max_retries=0)
-        data = result if call is structured_call else result.data
-        assert data.model_dump() == _ANSWER
+        assert _data(result).model_dump() == _ANSWER
         [body] = api.requests
         assert (body["model"], body["system"]) == (model, "s")
         assert body["tool_choice"].items() >= FORCED.items()
@@ -213,8 +216,7 @@ class TestToolChoice:
     def test_an_answer_in_text_is_asked_for_again(self, call, api):
         api.in_text = 1
         result = call("s", "u", EvalResult, model="claude-opus-5-5", max_retries=2)
-        data = result if call is structured_call else result.data
-        assert data.model_dump() == _ANSWER
+        assert _data(result).model_dump() == _ANSWER
         assert [body["tool_choice"] for body in api.requests] == [AUTO, AUTO]
         # The reply goes back whole, thinking included, as the API requires.
         assert [block["type"] for block in api.requests[1]["messages"][1]["content"]] == [

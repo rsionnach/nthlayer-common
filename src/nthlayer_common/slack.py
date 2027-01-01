@@ -4,9 +4,8 @@ Fail-open: if Slack is unreachable, log a warning and return None.
 Never block the incident pipeline for a notification failure.
 
 Whoever has a webhook URL can post with it, so nothing here logs it
-[opensrm-owg0r]: not through an exception's text (httpx puts the request's URL
-there, and an illegal header's value), nor through httpx's own INFO line for
-each request.
+[opensrm-owg0r]: not through an exception's text, where httpx puts the request's
+URL, nor through httpx's own INFO line for each request.
 """
 from __future__ import annotations
 
@@ -20,26 +19,27 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
-_sending_secret_url: ContextVar[bool] = ContextVar("_sending_secret_url", default=False)
+_in_a_webhook_send: ContextVar[bool] = ContextVar("_in_a_webhook_send", default=False)
 
 
-def _not_a_secret_url(record: logging.LogRecord) -> bool:
-    return not _sending_secret_url.get()
+def _outside_a_webhook_send(record: logging.LogRecord) -> bool:
+    return not _in_a_webhook_send.get()
 
 
 @contextmanager
 def _httpx_silent() -> Iterator[None]:
     """Drop what httpx logs for the requests made in this block, and only those."""
-    logging.getLogger("httpx").addFilter(_not_a_secret_url)  # a no-op once it is there
-    token = _sending_secret_url.set(True)
+    logging.getLogger("httpx").addFilter(_outside_a_webhook_send)  # a no-op once it is there
+    token = _in_a_webhook_send.set(True)
     try:
         yield
     finally:
-        _sending_secret_url.reset(token)
+        _in_a_webhook_send.reset(token)
 
 
 def describe_failure(exc: Exception) -> str:
-    """Why a send failed, without *exc*'s text, which can hold a secret."""
+    """Why a send failed, without *exc*'s text, which can hold a secret: the
+    request's URL, or the whole value of a header that is not legal."""
     if isinstance(exc, httpx.HTTPStatusError):
         return f"HTTP {exc.response.status_code}"
     return type(exc).__name__
