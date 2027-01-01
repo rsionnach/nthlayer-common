@@ -5,7 +5,8 @@ Complements SlackNotifier (incoming webhooks) with Web API features:
 - chat.update: replace buttons after action taken
 - Signature verification: validate Slack interaction callbacks
 
-Fail-open: errors log warnings and return None, never raise.
+Fail-open: errors log warnings and return None, never raise. The warning
+leaves out the exception's text, which can quote the bot token [opensrm-owg0r].
 """
 from __future__ import annotations
 
@@ -16,6 +17,8 @@ import time
 from typing import Any
 
 import httpx
+
+from nthlayer_common.slack import describe_failure
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +86,7 @@ class SlackWebClient:
                 return None
             return data.get("ts")
         except Exception as exc:
-            logger.warning("Slack post_message failed: %s", exc)
+            logger.warning("Slack post_message failed: %s", describe_failure(exc))
             return None
 
     async def update_message(
@@ -115,7 +118,7 @@ class SlackWebClient:
             if not data.get("ok"):
                 logger.warning("Slack chat.update error: %s", data.get("error"))
         except Exception as exc:
-            logger.warning("Slack update_message failed: %s", exc)
+            logger.warning("Slack update_message failed: %s", describe_failure(exc))
 
     @staticmethod
     def verify_signature(
