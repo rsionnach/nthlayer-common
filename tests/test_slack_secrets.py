@@ -16,13 +16,16 @@ TOKEN = "xoxb-SECRET"
 
 
 async def _serve(status: int | None) -> tuple[asyncio.Server, str]:
-    """A server that answers *status*, or closes without an answer for None."""
+    """A server that answers *status*, or closes without an answer for None.
+    A 302 repeats the path, as a redirect from http to https does."""
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        if not await reader.read(65536):  # the client gave up before sending
+        if not (head := await reader.read(65536)):  # the client gave up before sending
             writer.close()
             return
         if status is not None:
-            writer.write(f"HTTP/1.1 {status} {HTTPStatus(status).phrase}\r\n"
+            path = head.split()[1].decode()
+            moved = f"location: https://hooks.example{path}\r\n" if status == 302 else ""
+            writer.write(f"HTTP/1.1 {status} {HTTPStatus(status).phrase}\r\n{moved}"
                          "content-length: 0\r\nconnection: close\r\n\r\n".encode())
             await writer.drain()
         writer.close()
@@ -75,7 +78,7 @@ async def test_an_unreachable_or_malformed_webhook_is_not_logged(url, logged, ca
 @pytest.mark.asyncio
 async def test_httpx_still_logs_other_requests(caplog):
     """Also those made while a webhook send is waiting, and after it."""
-    caplog.set_level(logging.INFO, logger="httpx")
+    caplog.set_level(logging.DEBUG)
     arrived, finish = asyncio.Event(), asyncio.Event()
 
     async def handle(reader, writer):
@@ -101,6 +104,9 @@ async def test_httpx_still_logs_other_requests(caplog):
     lines = [r.getMessage() for r in caplog.records if r.name == "httpx"]
     assert [line.split('"')[0].strip() for line in lines] == [
         f"HTTP Request: GET {other_url}/during", f"HTTP Request: GET {other_url}/after"]
+    answers = [r for r in caplog.records if r.name == "httpcore.http11"
+               and r.getMessage().startswith("receive_response_headers.complete")]
+    assert len(answers) == 2
 
 
 @pytest.mark.asyncio

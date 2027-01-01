@@ -347,7 +347,9 @@ class CoreAPIClient:
         For the owner: it ends every call in flight, which returns
         ``connection_failed``; once this returns, core is sent nothing more for
         them. So a failed request never calls this [opensrm-xyfo]; httpx drops
-        a dead connection by itself.
+        a dead connection by itself. Not one lost in httpcore, which happens when
+        a caller is cancelled in the very step that assigns it: that one keeps
+        its place, of 100, until this.
         """
         # Taken first, so that a call made while this waits gets a new client.
         async with self._lock:

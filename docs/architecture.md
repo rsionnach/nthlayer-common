@@ -760,8 +760,8 @@ outside `asc`/`desc` is a ValueError, before any request.
   `post_message`, `update_message`, `verify_signature`. Lazy httpx
   client, fail-open.
 - Both log a failed send as its status code or the exception's type, never the
-  exception's text, and httpx's own request line is dropped for a webhook
-  send: the webhook URL and the bot token are secrets (opensrm-owg0r).
+  exception's text, and what httpx logs of a webhook send is dropped: the
+  webhook URL and the bot token are secrets (opensrm-owg0r).
 
 ### Prompts / explanation
 

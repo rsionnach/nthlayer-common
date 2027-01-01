@@ -5,7 +5,7 @@ Never block the incident pipeline for a notification failure.
 
 Whoever has a webhook URL can post with it, so nothing here logs it
 [opensrm-owg0r]: not through an exception's text, where httpx puts the request's
-URL, nor through httpx's own INFO line for each request.
+URL, nor through what httpx logs of each request.
 """
 from __future__ import annotations
 
@@ -28,8 +28,13 @@ def _outside_a_webhook_send(record: logging.LogRecord) -> bool:
 
 @contextmanager
 def _httpx_silent() -> Iterator[None]:
-    """Drop what httpx logs for the requests made in this block, and only those."""
-    logging.getLogger("httpx").addFilter(_outside_a_webhook_send)  # a no-op once it is there
+    """Drop what httpx logs for the requests made in this block, and only those.
+
+    Its INFO line has the URL. So can the headers of a redirect, which httpcore
+    under it logs at DEBUG.
+    """
+    for name in ("httpx", "httpcore.http11"):
+        logging.getLogger(name).addFilter(_outside_a_webhook_send)  # a no-op once it is there
     token = _in_a_webhook_send.set(True)
     try:
         yield
