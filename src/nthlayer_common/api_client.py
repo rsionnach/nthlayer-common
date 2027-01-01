@@ -283,6 +283,7 @@ class CoreAPIClient:
     token: str | None = field(default=None, repr=False)
     _client: httpx.AsyncClient = field(default=None, init=False, repr=False)
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False, repr=False)
+    _times_closed: int = field(default=0, init=False, repr=False)
 
     def __post_init__(self):
         self.base_url = self.base_url.rstrip("/")
@@ -327,10 +328,11 @@ class CoreAPIClient:
     async def close(self) -> None:
         """Close the connections; a later call opens new ones.
 
-        For the owner, when no call is in flight: it breaks those. So a failed
-        request never calls this [opensrm-xyfo]; httpx drops a dead connection
-        by itself.
+        For the owner: it ends every call in flight, which returns
+        ``connection_failed`` and is not resent. So a failed request never
+        calls this [opensrm-xyfo]; httpx drops a dead connection by itself.
         """
+        self._times_closed += 1
         async with self._lock:
             if self._client is not None and not self._client.is_closed:
                 await self._client.aclose()
@@ -355,8 +357,14 @@ class CoreAPIClient:
         backoff = self.initial_backoff
         last_error: Exception | None = None
         resend_at_once = True
+        times_closed = self._times_closed
 
         for attempt in range(self.max_retries + 1):
+            if self._times_closed != times_closed:
+                return APIResult(
+                    ok=False, status_code=0, error="connection_failed",
+                    detail={"message": "the client was closed during the call"},
+                )
             try:
                 client = await self._get_client()
                 extra: dict[str, Any] = {} if timeout is None else {"timeout": timeout}

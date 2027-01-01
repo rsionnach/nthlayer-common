@@ -656,7 +656,8 @@ outside `asc`/`desc` is a ValueError, before any request.
   `max_retries` times with backoff, writes included. The first resend after a
   broken connection (core closes one after an unhandled 500) does not wait
   (opensrm-82m0o). A failed request never closes the shared connections, so
-  calls may run concurrently on one client (opensrm-xyfo).
+  calls may run concurrently on one client (opensrm-xyfo). `close()` ends the
+  calls in flight: they return `connection_failed` and are not resent.
 - Authentication (opensrm-rbwy, decision D3): `token`, or
   `NTHLAYER_CORE_TOKEN` (`CORE_TOKEN_ENV`) when it is None, is sent as
   `Authorization: Bearer <token>`; unset or empty sends no header (an open

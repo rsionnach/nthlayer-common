@@ -242,6 +242,31 @@ async def test_a_failed_connection_leaves_other_calls_alone():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("status", [None, 503], ids=["waiting for core", "waiting to resend"])
+async def test_closing_ends_a_call_in_flight(status):
+    """Bench closes the client as it quits: a note on its way must not be sent
+    again by a client nobody owns any more."""
+    arrived = asyncio.Event()
+
+    async def answer(connection, line, writer):
+        if status is not None:
+            writer.write(_http(status, {"error": "unavailable"}))
+        arrived.set()
+        return True
+
+    async with _core(answer) as core:
+        client = CoreAPIClient(base_url=core.url, initial_backoff=0.2)
+        call = asyncio.create_task(client._request("POST", "/verdicts", json={"id": "v1"}))
+        await arrived.wait()
+        await asyncio.sleep(0.05)  # the client reads the 503 and starts its wait
+        await client.close()
+        result = await asyncio.wait_for(call, 5)
+    assert core.requests == [(1, "POST /verdicts")]
+    assert (result.ok, result.status_code, result.error) == (False, 0, "connection_failed")
+    assert result.detail == {"message": "the client was closed during the call"}
+
+
+@pytest.mark.asyncio
 async def test_a_closed_client_opens_new_connections():
     async def answer(connection, line, writer):
         writer.write(_http(200, {}))
