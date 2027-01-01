@@ -454,6 +454,29 @@ async def test_a_call_made_during_a_close_is_not_broken_by_it():
 
 
 @pytest.mark.asyncio
+async def test_a_cancelled_close_still_closes_the_connections():
+    sent = asyncio.Event()
+
+    async def never_answers(request: httpx.Request) -> httpx.Response:
+        sent.set()
+        await asyncio.Event().wait()
+
+    client = CoreAPIClient(base_url="http://core")
+    client._client = pool = httpx.AsyncClient(
+        transport=httpx.MockTransport(never_answers), base_url="http://core")
+    call = asyncio.create_task(client._request("GET", "/x"))
+    await sent.wait()
+    closing = asyncio.create_task(client.close())
+    await asyncio.sleep(0)  # it now waits for the call
+    assert not pool.is_closed
+    closing.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await closing
+    assert pool.is_closed
+    assert (await asyncio.wait_for(call, 5)).error == "connection_failed"
+
+
+@pytest.mark.asyncio
 async def test_a_call_made_while_handling_a_cancellation_is_ended_by_close():
     """A task that saves its state on the way out: the earlier cancellation is not this call's."""
     arrived = asyncio.Event()

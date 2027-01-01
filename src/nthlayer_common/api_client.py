@@ -354,9 +354,11 @@ class CoreAPIClient:
             client, self._client = self._client, None
         # Closing httpx's client alone ends only the calls that hold a
         # connection: one still connecting would go on and be sent.
-        await _end(set(self._in_flight))
-        if client is not None:
-            await client.aclose()
+        try:
+            await _end(set(self._in_flight))
+        finally:  # even if this is cancelled meanwhile: nobody else has it now
+            if client is not None:
+                await client.aclose()
 
     async def _request(
         self,
