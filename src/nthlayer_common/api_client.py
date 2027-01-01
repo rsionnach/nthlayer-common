@@ -23,6 +23,17 @@ logger = logging.getLogger(__name__)
 # Transient HTTP status codes that trigger retry
 _TRANSIENT_CODES = frozenset({502, 503, 504, 429})
 
+# The connection was open and broke. Usually it is a kept-alive one core had
+# closed: uvicorn does that after a 500 from an unhandled exception, and the
+# next request can still go out on it [opensrm-82m0o]. httpx has dropped it by
+# the time it raises, so a resend gets a new connection.
+_CONNECTION_BROKE = (
+    httpx.ReadError, httpx.WriteError, httpx.CloseError, httpx.RemoteProtocolError,
+)
+# A call is cancelled again after this long (see _end). Long enough for it to
+# have released its connection, which a second cancellation would interrupt.
+_CANCEL_AGAIN_SECONDS = 0.1
+
 # GET /verdicts order values, and the response header in which core names the
 # order it applied [opensrm-6imd]. A core that predates the parameter ignores
 # it and sends no header: its newest-first page must not pass for ascending.
@@ -115,6 +126,23 @@ class CoreAPIError(Exception):
         if result.detail is not None:
             message += f": {result.detail}"
         super().__init__(message)
+
+
+def _describe(error: Exception | None) -> str:
+    """*error* with its type: httpx's transport errors often have no text."""
+    return f"{type(error).__name__}: {error}" if str(error) else type(error).__name__
+
+
+async def _end(calls: set[asyncio.Task]) -> None:
+    """Cancel *calls* and wait until they are over.
+
+    More than once if need be: a cancellation that arrives just as a connection
+    opens can be lost in the library that opens it.
+    """
+    while calls:
+        for call in calls:
+            call.cancel()
+        _, calls = await asyncio.wait(calls, timeout=_CANCEL_AGAIN_SECONDS)
 
 
 def _path_segment(value: str) -> str | None:
@@ -249,10 +277,12 @@ def _check_token(token: str) -> None:
 class CoreAPIClient:
     """Async HTTP client for nthlayer-core API.
 
-    Retries on transient failures (connection refused, 502, 503, 504, 429)
-    with exponential backoff. Never raises on API errors — returns APIResult;
-    the one exception is iter_events, which has no result to return and
-    raises CoreAPIError.
+    Retries on transient failures (any transport error or timeout, 502, 503,
+    504, 429) up to ``max_retries`` times with exponential backoff; the first
+    resend after a broken connection does not wait. Writes are resent like
+    reads, though core may have stored one whose answer was lost. Never raises
+    on API errors — returns APIResult; the one exception is iter_events, which
+    has no result to return and raises CoreAPIError.
 
     ``token`` is sent as ``Authorization: Bearer <token>``. Left as None, it
     is read from ``NTHLAYER_CORE_TOKEN`` (unset or empty: no header, which an
@@ -268,6 +298,8 @@ class CoreAPIClient:
     token: str | None = field(default=None, repr=False)
     _client: httpx.AsyncClient = field(default=None, init=False, repr=False)
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False, repr=False)
+    # The calls in flight, each a task of its own so that close() can end it.
+    _in_flight: set[asyncio.Task] = field(default_factory=set, init=False, repr=False)
 
     def __post_init__(self):
         self.base_url = self.base_url.rstrip("/")
@@ -309,15 +341,26 @@ class CoreAPIClient:
                 )
             return self._client
 
-    async def _reset_client(self) -> None:
-        """Close current client so next call gets a fresh one."""
-        async with self._lock:
-            if self._client is not None and not self._client.is_closed:
-                await self._client.aclose()
-            self._client = None
-
     async def close(self) -> None:
-        await self._reset_client()
+        """Close the connections; a later call opens new ones.
+
+        For the owner: it ends every call in flight, which returns
+        ``connection_failed``; once this returns, core is sent nothing more for
+        them. So a failed request never calls this [opensrm-xyfo]; httpx drops
+        a dead connection by itself. Not one lost in httpcore, which happens when
+        a caller is cancelled in the very step that assigns it: that one keeps
+        its place, of 100, until this.
+        """
+        # Taken first, so that a call made while this waits gets a new client.
+        async with self._lock:
+            client, self._client = self._client, None
+        # Closing httpx's client alone ends only the calls that hold a
+        # connection: one still connecting would go on and be sent.
+        try:
+            await _end(set(self._in_flight))
+        finally:  # even if this is cancelled meanwhile: nobody else has it now
+            if client is not None:
+                await client.aclose()
 
     async def _request(
         self,
@@ -335,8 +378,37 @@ class CoreAPIClient:
         ``order_not_applied``, its body dropped. ``timeout`` replaces the
         client's for this request (a long-poll needs longer than its wait).
         """
+        call = asyncio.create_task(self._request_with_retries(
+            method, path, json, params, expect_header, timeout))
+        self._in_flight.add(call)
+        call.add_done_callback(self._in_flight.discard)
+        try:
+            # Not "await call", which raises CancelledError for either one: here
+            # it is the caller that was cancelled.
+            await asyncio.wait({call})
+        except asyncio.CancelledError:
+            await _end({call})
+            raise
+        if call.cancelled():
+            return APIResult(
+                ok=False, status_code=0, error="connection_failed",
+                detail={"message": "the client was closed during the call"},
+            )
+        return call.result()
+
+    async def _request_with_retries(
+        self,
+        method: str,
+        path: str,
+        json: dict | None,
+        params: dict | list[tuple[str, str]] | None,
+        expect_header: tuple[str, str] | None,
+        timeout: float | None,
+    ) -> APIResult:
+        """``_request``, without the end that close() puts to it."""
         backoff = self.initial_backoff
         last_error: Exception | None = None
+        resend_at_once = True
 
         for attempt in range(self.max_retries + 1):
             try:
@@ -394,35 +466,32 @@ class CoreAPIClient:
                     detail=detail,
                 )
 
-            except (httpx.ConnectError, httpx.ConnectTimeout, OSError) as e:
+            except (httpx.TransportError, OSError) as e:
                 last_error = e
-                if attempt < self.max_retries:
-                    logger.warning(
-                        "core_api_connection_error error=%s path=%s attempt=%d",
-                        e, path, attempt + 1,
+                if isinstance(e, httpx.UnsupportedProtocol):  # base_url: no resend can help
+                    return APIResult(
+                        ok=False, status_code=0, error="connection_failed",
+                        detail={"message": _describe(e)},
                     )
+                if attempt < self.max_retries:
+                    # Core not reached at all is a connection error, timed out or not.
+                    reached = not isinstance(e, httpx.ConnectTimeout)
+                    event = ("core_api_timeout" if reached and isinstance(e, httpx.TimeoutException)
+                             else "core_api_connection_error")
+                    logger.warning(
+                        "%s error=%s path=%s attempt=%d", event, _describe(e), path, attempt + 1)
+                    if resend_at_once and isinstance(e, _CONNECTION_BROKE):
+                        resend_at_once = False
+                        continue
                     await asyncio.sleep(min(backoff, self.max_backoff))
                     backoff *= 2
-                    await self._reset_client()
-                    continue
-
-            except httpx.TimeoutException as e:
-                last_error = e
-                if attempt < self.max_retries:
-                    logger.warning(
-                        "core_api_timeout error=%s path=%s attempt=%d",
-                        e, path, attempt + 1,
-                    )
-                    await asyncio.sleep(min(backoff, self.max_backoff))
-                    backoff *= 2
-                    continue
 
         # All retries exhausted
         return APIResult(
             ok=False,
             status_code=0,
             error="connection_failed",
-            detail={"message": f"All {self.max_retries + 1} attempts failed: {last_error}"},
+            detail={"message": f"All {self.max_retries + 1} attempts failed: {_describe(last_error)}"},
         )
 
     def _auth_refused(self, status: int, path: str, body: Any) -> APIResult:

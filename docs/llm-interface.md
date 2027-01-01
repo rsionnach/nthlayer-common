@@ -36,17 +36,11 @@ value is also written in this file, in `README.md` and in `tests/test_llm.py`.
 It is `anthropic/claude-sonnet-5` (opensrm-s6f4m, 2026-12-31). The previous
 default, `claude-sonnet-4-20250514`, was retired on 2026-06-15, and the API
 answers 404 for a retired model. Before changing it, check on Anthropic's
-site that the new model:
-
-- is Active, and for how long
-  ([model deprecations](https://platform.claude.com/docs/en/about-claude/model-deprecations));
-- accepts a forced tool call, which is how Instructor asks for structured
-  output from most models. Sonnet 5.5 and 5.6, Opus 5.5 and 5.6, and Fable
-  and Mythos 5.1 and 5.2 answer 400 to one
-  ([define tools](https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools#forcing-tool-use)).
-  Instructor 1.18.0 avoids it for the 5.5 and 5.1 models only, and 1.15.1 to
-  1.17.0 for none of them. Setting `NTHLAYER_MODEL` to one that is not avoided
-  makes every structured call fail (opensrm-8uria).
+site that the new model is Active, and for how long
+([model deprecations](https://platform.claude.com/docs/en/about-claude/model-deprecations)),
+and read "Which Claude models are sent a forced tool" below. A model that is
+not sent one may think first, so the callers' `max_tokens` and timeouts need
+checking too.
 
 ## Default base URLs by provider
 
@@ -121,6 +115,28 @@ provider errors or exhausted retries.
 `structured_call_with_usage(...)` returns
 `StructuredCallResult(data=..., usage=StructuredCallUsage(input,
 output))`.
+
+### Which Claude models are sent a forced tool
+
+Instructor gets structured output by forcing a tool call. Sonnet 5.5 and 5.6,
+Opus 5.5 and 5.6, and Fable and Mythos 5.1 and 5.2 answer 400 to that
+([define tools](https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools#forcing-tool-use)),
+and no Instructor release covers them all. So `llm_structured.py` lists the
+models that accept a forced tool, and sends every other Claude model
+`tool_choice: auto` with a line in the user message asking for the tool
+(opensrm-8uria). Every model accepts `auto`, so a model released later works
+before it is listed.
+
+With `auto`:
+
+- the model may answer in text. Instructor then asks again, within
+  `max_retries`; after that it is an `LLMError`.
+- the model may think first, which spends part of `max_tokens` and of the
+  timeout. A limit chosen for a model with a forced tool can be too low: an
+  answer cut off at `max_tokens` is an `LLMError`.
+
+Structured outputs (`output_config.format`) were not used: they cannot
+express a response model with free-form keys, such as `dict[str, float]`.
 
 ## CI stub (`NTHLAYER_LLM_STUB=canned`)
 

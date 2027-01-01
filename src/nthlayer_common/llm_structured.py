@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 import threading
 from dataclasses import dataclass
-from typing import Generic, TypeVar
+from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel
 
@@ -67,6 +67,37 @@ def _parse_model(model: str) -> tuple[str, str]:
     return "openai", model
 
 
+# The Claude models that accept a forced tool, which is how Instructor asks for
+# structured output. The rest get tool_choice auto [opensrm-8uria]: every model
+# accepts that, and some newer ones answer 400 to a forced tool. So a model
+# missing here still works. Generations 3 and 4 by prefix, as they are
+# complete; the others by exact name, so a dated id of one gets auto. Read
+# 2027-01-01:
+# https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools#forcing-tool-use
+_FORCED_TOOL_GENERATIONS = ("claude-3-", "claude-opus-4-", "claude-sonnet-4-", "claude-haiku-4-")
+_FORCED_TOOL_MODELS = frozenset({
+    "claude-fable-5", "claude-mythos-5", "claude-opus-5", "claude-sonnet-5", "claude-haiku-5-5",
+})
+# With auto the model may answer in text instead. Asking in the user message is
+# the documented way to get the call; when it still does not come, Instructor
+# asks again, within max_retries.
+_ASK_FOR_THE_TOOL = "Give your answer by calling the tool provided, not as text."
+
+
+def _anthropic_request(model_name: str, system: str, user: str) -> dict[str, Any]:
+    """The arguments that depend on whether the model accepts a forced tool."""
+    request: dict[str, Any] = {"model": model_name, "system": system}
+    if model_name in _FORCED_TOOL_MODELS or model_name.startswith(_FORCED_TOOL_GENERATIONS):
+        request["messages"] = [{"role": "user", "content": user}]
+        return request
+    request["messages"] = [{"role": "user", "content": f"{user}\n\n{_ASK_FOR_THE_TOOL}"}]
+    # In the body, not as an argument: Instructor before 1.16 overwrites a
+    # tool_choice it is given with the forced one.
+    request["extra_body"] = {
+        "tool_choice": {"type": "auto", "disable_parallel_tool_use": True}}
+    return request
+
+
 def structured_call(
     system: str,
     user: str,
@@ -86,7 +117,9 @@ def structured_call(
         user: User message.
         response_model: Pydantic model class to validate against.
         model: Model string in "provider/model-name" format.
-        max_tokens: Maximum tokens in response.
+        max_tokens: Maximum tokens in response. A model that does not accept a
+            forced tool may think first, which spends part of it and of the
+            timeout.
         timeout: Request timeout in seconds.
         max_retries: Number of retries on validation failure.
 
@@ -119,11 +152,9 @@ def structured_call(
         if provider == "anthropic":
             client = _get_anthropic_client()
             result = client.messages.create(
-                model=model_name,
+                **_anthropic_request(model_name, system, user),
                 max_tokens=max_tokens,
                 max_retries=max_retries,
-                messages=[{"role": "user", "content": user}],
-                system=system,
                 response_model=response_model,
                 timeout=_timeout,
             )
@@ -217,11 +248,9 @@ def structured_call_with_usage(
         if provider == "anthropic":
             client = _get_anthropic_client()
             validated, completion = client.messages.create_with_completion(
-                model=model_name,
+                **_anthropic_request(model_name, system, user),
                 max_tokens=max_tokens,
                 max_retries=max_retries,
-                messages=[{"role": "user", "content": user}],
-                system=system,
                 response_model=response_model,
                 timeout=_timeout,
             )

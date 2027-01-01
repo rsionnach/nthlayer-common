@@ -671,11 +671,16 @@ outside `asc`/`desc` is a ValueError, before any request.
   2xx body without the three keys, or with a wrong type or an unknown
   `auth`, is `error="invalid_whoami"` (`INVALID_WHOAMI`); a
   core without the route answers 404, passed through.
-- Transient codes (502, 503, 504, 429) retried with exponential
-  backoff. Connection errors (ConnectError, ConnectTimeout, OSError)
-  reset the httpx client before retry. Timeout errors retried without
-  client reset. 4xx returned immediately. Retries exhausted →
+- 502, 503, 504, 429, timeouts and transport errors are retried up to
+  `max_retries` times with exponential backoff, writes included. The first
+  resend after a broken connection (core closes one after an unhandled 500)
+  does not wait (opensrm-82m0o). Other 4xx, and a `base_url` without a
+  scheme, are returned at once. No answer after the last retry →
   `status_code=0, error="connection_failed"`.
+- A failed request never closes the shared connections, so calls may run
+  concurrently on one client (opensrm-xyfo). `close()` ends the calls in
+  flight, connecting or waiting to resend included: they return
+  `connection_failed`, and core is sent nothing more for them.
 - Endpoints: health; verdicts (submit, get, get_verdicts(*, service,
   verdict_type, created_after, created_before, limit=100, order=None)
   — `order` is `"asc"`/`"desc"` (opensrm-6imd); when given, core must echo
@@ -754,6 +759,9 @@ outside `asc`/`desc` is a ValueError, before any request.
 - `SlackWebClient` (`slack_web.py`) — Web API:
   `post_message`, `update_message`, `verify_signature`. Lazy httpx
   client, fail-open.
+- Both log a failed send as its status code or the exception's type, never the
+  exception's text, and what httpx logs of a webhook send is dropped: the
+  webhook URL and the bot token are secrets (opensrm-owg0r).
 
 ### Prompts / explanation
 
