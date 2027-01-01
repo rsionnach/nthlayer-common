@@ -151,6 +151,37 @@ async def test_a_503_always_waits(waits):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("failures, expected", [
+    ([503, httpx.ReadError, 503], [1.0, 2.0]),
+    ([httpx.ConnectError, httpx.ReadError, httpx.ReadError, httpx.ConnectError], [1.0, 2.0, 3.0]),
+    ([httpx.ReadError, httpx.ConnectError, 503, httpx.ReadError], [1.0, 2.0, 3.0]),
+    ([httpx.ReadTimeout, httpx.ConnectTimeout, httpx.WriteError, httpx.CloseError, 429],
+     [1.0, 2.0, 3.0, 3.0]),
+    ([httpx.PoolTimeout, httpx.RemoteProtocolError, 502, 504], [1.0, 2.0, 3.0]),
+])
+async def test_only_a_broken_connection_spends_the_resend_that_does_not_wait(
+        failures, expected, waits):
+    """Whatever failed before it; and every wait is capped at max_backoff (3)."""
+    left = list(failures)
+
+    async def core(request: httpx.Request) -> httpx.Response:
+        if not left:
+            return httpx.Response(200, json={})
+        failure = left.pop(0)
+        if isinstance(failure, int):
+            return httpx.Response(failure, json={})
+        raise failure("failed", request=request)
+
+    async with CoreAPIClient(
+            base_url="http://core", max_retries=5, initial_backoff=1.0, max_backoff=3.0) as client:
+        client._client = httpx.AsyncClient(
+            transport=httpx.MockTransport(core), base_url="http://core")
+        assert (await client._request("GET", "/x")).ok
+    assert left == []
+    assert waits == expected
+
+
+@pytest.mark.asyncio
 async def test_no_retries_means_one_request(waits):
     """max_retries=0 (a lease call, which has a deadline) holds for a broken connection too."""
     async def answer(connection, line, writer):

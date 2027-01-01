@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from nthlayer_common.llm import BUILT_IN_MODEL, LLMError
 from nthlayer_common.llm_structured import (
     StructuredCallResult,
+    _anthropic_request,
     _parse_model,
     structured_call,
     structured_call_with_usage,
@@ -227,6 +228,14 @@ class TestToolChoice:
         with pytest.raises(LLMError, match="claude-opus-5-5"):
             call("s", "u", EvalResult, model="claude-opus-5-5", max_retries=1)
         assert len(api.requests) <= 2  # Instructor counts attempts or retries, by version
+
+
+def test_auto_is_not_sent_as_an_argument():
+    """Instructor before 1.16 replaces a tool_choice argument with the forced
+    tool. The one installed here may not, so the tests above would not notice."""
+    request = _anthropic_request("claude-opus-5-5", "s", "u")
+    assert "tool_choice" not in request
+    assert request["extra_body"] == {"tool_choice": AUTO}
 
 
 def test_usage_counts_every_attempt(api):

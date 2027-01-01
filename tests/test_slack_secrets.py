@@ -101,12 +101,15 @@ async def test_httpx_still_logs_other_requests(caplog):
         await send
         await SlackNotifier(f"{other_url}/services/x").send([], "hello")
         await client.get(f"{other_url}/after")
+        await SlackNotifier("http://127.0.0.1:1/services/x").send([], "hello")  # refused
+        await client.get(f"{other_url}/after-a-failure")
     lines = [r.getMessage() for r in caplog.records if r.name == "httpx"]
     assert [line.split('"')[0].strip() for line in lines] == [
-        f"HTTP Request: GET {other_url}/during", f"HTTP Request: GET {other_url}/after"]
+        f"HTTP Request: GET {other_url}/during", f"HTTP Request: GET {other_url}/after",
+        f"HTTP Request: GET {other_url}/after-a-failure"]
     answers = [r for r in caplog.records if r.name == "httpcore.http11"
                and r.getMessage().startswith("receive_response_headers.complete")]
-    assert len(answers) == 2
+    assert len(answers) == 3
 
 
 @pytest.mark.asyncio
