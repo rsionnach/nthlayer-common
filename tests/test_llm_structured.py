@@ -233,9 +233,15 @@ class TestToolChoice:
 def test_auto_is_not_sent_as_an_argument():
     """Instructor before 1.16 replaces a tool_choice argument with the forced
     tool. The one installed here may not, so the tests above would not notice."""
-    request = _anthropic_request("claude-opus-5-5", "s", "u")
-    assert "tool_choice" not in request
-    assert request["extra_body"] == {"tool_choice": AUTO}
+    assert _anthropic_request("claude-opus-5-5", "s", "u") == {
+        "model": "claude-opus-5-5",
+        "system": "s",
+        "messages": [{
+            "role": "user",
+            "content": "u\n\nGive your answer by calling the tool provided, not as text.",
+        }],
+        "extra_body": {"tool_choice": AUTO},
+    }
 
 
 def test_usage_counts_every_attempt(api):
