@@ -37,6 +37,7 @@ class _Core:
         self._answer = answer
         self.requests: list[tuple[int, str]] = []
         self.connections = 0
+        self.closed_by_client = asyncio.Event()
         self.url = ""
         self.listener: asyncio.Server | None = None
 
@@ -54,8 +55,8 @@ class _Core:
                 if not await self._answer(connection, line, writer):
                     break
                 await writer.drain()
-        except (asyncio.IncompleteReadError, ConnectionError):
-            pass
+        except asyncio.IncompleteReadError:
+            self.closed_by_client.set()
         finally:
             writer.close()
 
@@ -133,6 +134,20 @@ async def test_only_the_first_resend_does_not_wait(waits):
     assert len(core.requests) == 4
     assert waits == [1.0, 2.0]
     assert (result.ok, result.status_code, result.error) == (False, 0, "connection_failed")
+
+
+@pytest.mark.asyncio
+async def test_a_503_always_waits(waits):
+    """Core is there and asks for time: no resend at once."""
+    async def answer(connection, line, writer):
+        writer.write(_http(503, {"error": "unavailable"}))
+        return True
+
+    async with _core(answer) as core, CoreAPIClient(
+            base_url=core.url, max_retries=3, initial_backoff=1.0, max_backoff=3.0) as client:
+        result = await client._request("GET", "/x")
+    assert waits == [1.0, 2.0, 3.0]
+    assert (result.status_code, result.error) == (503, "unavailable")
 
 
 @pytest.mark.asyncio
@@ -236,7 +251,9 @@ async def test_a_closed_client_opens_new_connections():
     async with _core(answer) as core:
         client = CoreAPIClient(base_url=core.url)
         for _ in range(2):
+            core.closed_by_client.clear()
             assert (await client._request("GET", "/x")).ok
             await client.close()
             await client.close()  # closing twice is harmless
+            await asyncio.wait_for(core.closed_by_client.wait(), 5)
     assert core.requests == [(1, "GET /x"), (2, "GET /x")]

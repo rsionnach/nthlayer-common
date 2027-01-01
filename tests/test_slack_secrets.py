@@ -96,10 +96,27 @@ async def test_httpx_still_logs_other_requests(caplog):
         await client.get(f"{other_url}/during")
         finish.set()
         await send
+        await SlackNotifier(f"{other_url}/services/x").send([], "hello")
         await client.get(f"{other_url}/after")
     lines = [r.getMessage() for r in caplog.records if r.name == "httpx"]
     assert [line.split('"')[0].strip() for line in lines] == [
         f"HTTP Request: GET {other_url}/during", f"HTTP Request: GET {other_url}/after"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("call", ["post_message", "update_message"])
+async def test_a_refused_web_api_call_is_logged_by_status(call, caplog, monkeypatch):
+    server, base = await _serve(500)
+    monkeypatch.setattr("nthlayer_common.slack_web.SLACK_API_BASE", base)
+    client = SlackWebClient(TOKEN)
+    arguments = {"channel": "C1", "blocks": [], "text": "hello"}
+    if call == "update_message":
+        arguments["ts"] = "1.2"
+    async with server:
+        assert await getattr(client, call)(**arguments) is None
+    await client.close()
+    assert [r.getMessage() for r in caplog.records
+            if r.name == "nthlayer_common.slack_web"] == [f"Slack {call} failed: HTTP 500"]
 
 
 @pytest.mark.asyncio
