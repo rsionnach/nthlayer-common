@@ -408,6 +408,33 @@ async def test_a_cancelled_call_is_cancelled():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("closing", [False, True], ids=["answered", "closed"])
+async def test_a_caller_cancelled_as_its_call_ends_is_cancelled(closing):
+    """In the one step between the end of the call and the caller going on."""
+    arrived, answering = asyncio.Event(), asyncio.Event()
+
+    async def answer(connection, line, writer):
+        arrived.set()
+        await answering.wait()
+        writer.write(_http(200, {}))
+        return True
+
+    async with _core(answer) as core:
+        client = CoreAPIClient(base_url=core.url)
+        caller = asyncio.create_task(client._request("GET", "/x"))
+        await arrived.wait()
+        [call] = client._in_flight
+        call.add_done_callback(lambda _: caller.cancel())
+        if closing:
+            await asyncio.wait_for(client.close(), 5)
+        answering.set()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(caller, 5)
+        assert call.cancelled() is closing
+        await client.close()
+
+
+@pytest.mark.asyncio
 async def test_a_caller_cancelled_while_the_client_closes_is_cancelled():
     """Bench closes its client, then cancels the workers still using it."""
     arrived = asyncio.Event()
